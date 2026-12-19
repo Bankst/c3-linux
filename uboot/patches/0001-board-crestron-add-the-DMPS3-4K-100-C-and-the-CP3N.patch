@@ -1,0 +1,1502 @@
+From 6bd32a1fc40b270b5fb59f33c27b1e87f0ce95c0 Mon Sep 17 00:00:00 2001
+From: unex <7575866+unex@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 22:30:36 -0700
+Subject: [PATCH] board: crestron: add the DMPS3-4K-100-C and the CP3N
+
+The Crestron DMPS3-4K-100-C and CP3N use the same i.MX53 CPU module and
+start from an SD card. Linux replaces their Crestron firmware.
+
+Add one board for both. It keeps the stock card layout (the MAC block at
+0x80400), finds the family at I2C3 0x74, does the hardware setup of the
+stock EBOOT and starts the good slot of the A/B layout. A new slot
+starts on try. After 3 starts with no confirm, U-Boot starts the good
+slot again. c3.txt on the boot partition can change the boot.
+
+Assisted-by: claude-opus-5-5
+---
+ arch/arm/dts/Makefile                         |   1 +
+ arch/arm/dts/imx53-crestron-dmps3-u-boot.dtsi |  13 +
+ arch/arm/dts/imx53-crestron-dmps3.dts         | 109 ++++
+ arch/arm/mach-imx/mx5/Kconfig                 |  18 +
+ arch/arm/mach-imx/mx5/Makefile                |   1 +
+ board/crestron/dmps3/Kconfig                  |  18 +
+ board/crestron/dmps3/MAINTAINERS              |   7 +
+ board/crestron/dmps3/Makefile                 |   3 +
+ board/crestron/dmps3/dmps3.c                  | 511 ++++++++++++++++++
+ board/crestron/dmps3/dmps3.env                | 237 ++++++++
+ board/crestron/dmps3/eboot_init.h             | 284 ++++++++++
+ board/crestron/dmps3/imximage.cfg             |  69 +++
+ configs/crestron_dmps3_defconfig              |  55 ++
+ include/configs/crestron_dmps3.h              |  27 +
+ 14 files changed, 1353 insertions(+)
+ create mode 100644 arch/arm/dts/imx53-crestron-dmps3-u-boot.dtsi
+ create mode 100644 arch/arm/dts/imx53-crestron-dmps3.dts
+ create mode 100644 board/crestron/dmps3/Kconfig
+ create mode 100644 board/crestron/dmps3/MAINTAINERS
+ create mode 100644 board/crestron/dmps3/Makefile
+ create mode 100644 board/crestron/dmps3/dmps3.c
+ create mode 100644 board/crestron/dmps3/dmps3.env
+ create mode 100644 board/crestron/dmps3/eboot_init.h
+ create mode 100644 board/crestron/dmps3/imximage.cfg
+ create mode 100644 configs/crestron_dmps3_defconfig
+ create mode 100644 include/configs/crestron_dmps3.h
+
+diff --git a/arch/arm/dts/Makefile b/arch/arm/dts/Makefile
+index 06a586c2..9fb38767 100644
+--- a/arch/arm/dts/Makefile
++++ b/arch/arm/dts/Makefile
+@@ -681,6 +681,7 @@ dtb-$(CONFIG_MX51) += \
+ 	imx51-babbage.dtb
+ 
+ dtb-$(CONFIG_MX53) += imx53-cx9020.dtb \
++	imx53-crestron-dmps3.dtb \
+ 	imx53-crestron-xx50.dtb \
+ 	imx53-qsb.dtb \
+ 	imx53-kp.dtb \
+diff --git a/arch/arm/dts/imx53-crestron-dmps3-u-boot.dtsi b/arch/arm/dts/imx53-crestron-dmps3-u-boot.dtsi
+new file mode 100644
+index 00000000..18cf7085
+--- /dev/null
++++ b/arch/arm/dts/imx53-crestron-dmps3-u-boot.dtsi
+@@ -0,0 +1,13 @@
++// SPDX-License-Identifier: GPL-2.0+
++
++/ {
++	wdt-reboot {
++		compatible = "wdt-reboot";
++		wdt = <&wdog1>;
++		bootph-pre-ram;
++	};
++};
++
++&wdog1 {
++	bootph-pre-ram;
++};
+diff --git a/arch/arm/dts/imx53-crestron-dmps3.dts b/arch/arm/dts/imx53-crestron-dmps3.dts
+new file mode 100644
+index 00000000..5e5c35bf
+--- /dev/null
++++ b/arch/arm/dts/imx53-crestron-dmps3.dts
+@@ -0,0 +1,109 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * U-Boot control device tree of the Crestron DMPS3 (i.MX53), test version.
++ *
++ * UART1 (the EBOOT console, the pins of the QSB), the boot card on eSDHC1
++ * (SD1 pads), I2C3 (GPIO expander 0x27, base board ID 0x74) and the FEC
++ * in RMII mode. The pad values are the ones of the stock EBOOT.
++ *
++ * The FEC has a fixed link (100 Mbit/s, full duplex), as EBOOT forces the
++ * PHYs. The board code holds the PHYs in reset, as EBOOT does on every
++ * boot. The PHY bring-up (resets, MDIO addresses, the 88E6097 switch)
++ * runs as a job script for now.
++ */
++
++/dts-v1/;
++#include "imx53.dtsi"
++
++/ {
++	model = "Crestron DMPS3 (i.MX53)";
++	compatible = "crestron,dmps3", "fsl,imx53";
++
++	chosen {
++		stdout-path = &uart1;
++	};
++
++	memory@70000000 {
++		device_type = "memory";
++		reg = <0x70000000 0x20000000>,
++		      <0xb0000000 0x20000000>;
++	};
++};
++
++&esdhc1 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pinctrl_esdhc1>;
++	bus-width = <4>;
++	non-removable;
++	no-1-8-v;
++	status = "okay";
++};
++
++&fec {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pinctrl_fec>;
++	phy-mode = "rmii";
++	status = "okay";
++
++	fixed-link {
++		speed = <100>;
++		full-duplex;
++	};
++};
++
++&i2c3 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pinctrl_i2c3>;
++	clock-frequency = <100000>;
++	status = "okay";
++};
++
++&iomuxc {
++	/* The RMII pads and pad values of the stock EBOOT */
++	pinctrl_fec: fecgrp {
++		fsl,pins = <
++			MX53_PAD_FEC_MDC__FEC_MDC		0x0e4
++			MX53_PAD_FEC_MDIO__FEC_MDIO		0x1ec
++			MX53_PAD_FEC_REF_CLK__FEC_TX_CLK	0x100
++			MX53_PAD_FEC_RX_ER__FEC_RX_ER		0x100
++			MX53_PAD_FEC_CRS_DV__FEC_RX_DV		0x100
++			MX53_PAD_FEC_RXD1__FEC_RDATA_1		0x100
++			MX53_PAD_FEC_RXD0__FEC_RDATA_0		0x100
++			MX53_PAD_FEC_TX_EN__FEC_TX_EN		0x004
++			MX53_PAD_FEC_TXD1__FEC_TDATA_1		0x004
++			MX53_PAD_FEC_TXD0__FEC_TDATA_0		0x004
++		>;
++	};
++
++	pinctrl_i2c3: i2c3grp {
++		fsl,pins = <
++			MX53_PAD_GPIO_3__I2C3_SCL		0x400001ed
++			MX53_PAD_GPIO_6__I2C3_SDA		0x400001ed
++		>;
++	};
++
++	/* eSDHC1 (SD1 pads): SBMR bits 21:20 = 0 select eSDHC1 in EBOOT */
++	pinctrl_esdhc1: esdhc1grp {
++		fsl,pins = <
++			MX53_PAD_SD1_DATA0__ESDHC1_DAT0		0x1d5
++			MX53_PAD_SD1_DATA1__ESDHC1_DAT1		0x1d5
++			MX53_PAD_SD1_DATA2__ESDHC1_DAT2		0x1d5
++			MX53_PAD_SD1_DATA3__ESDHC1_DAT3		0x1d5
++			MX53_PAD_SD1_CMD__ESDHC1_CMD		0x1d5
++			MX53_PAD_SD1_CLK__ESDHC1_CLK		0x1d5
++		>;
++	};
++
++	pinctrl_uart1: uart1grp {
++		fsl,pins = <
++			MX53_PAD_CSI0_DAT10__UART1_TXD_MUX	0x1c5
++			MX53_PAD_CSI0_DAT11__UART1_RXD_MUX	0x1c5
++		>;
++	};
++};
++
++&uart1 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pinctrl_uart1>;
++	status = "okay";
++};
+diff --git a/arch/arm/mach-imx/mx5/Kconfig b/arch/arm/mach-imx/mx5/Kconfig
+index 19e841eb..c3d3df6c 100644
+--- a/arch/arm/mach-imx/mx5/Kconfig
++++ b/arch/arm/mach-imx/mx5/Kconfig
+@@ -27,6 +27,23 @@ choice
+ 	prompt "MX5 board select"
+ 	optional
+ 
++config TARGET_CRESTRON_DMPS3
++	bool "Support Crestron DMPS3 (DMPS3-4K-100-C)"
++	select BOARD_EARLY_INIT_F
++	select MX5_KEEP_ROM_CLOCKS
++	select BOARD_LATE_INIT
++	select DM
++	select DM_GPIO
++	select DM_I2C
++	select DM_MMC
++	select DM_SERIAL
++	select MMC
++	select MX53
++	imply CMD_DM
++	help
++	  Crestron DMPS3 presentation systems with the i.MX53. The board
++	  code is in board/crestron/dmps3.
++
+ config TARGET_CRESTRON_XX50
+ 	bool "Support Crestron xx50 panels (TSW-1050, TSS-752)"
+ 	select BOARD_EARLY_INIT_F
+@@ -97,6 +114,7 @@ config SYS_SOC
+ 	default "mx5"
+ 
+ source "board/beckhoff/mx53cx9020/Kconfig"
++source "board/crestron/dmps3/Kconfig"
+ source "board/crestron/xx50/Kconfig"
+ source "board/nxp/mx51evk/Kconfig"
+ source "board/nxp/mx53loco/Kconfig"
+diff --git a/arch/arm/mach-imx/mx5/Makefile b/arch/arm/mach-imx/mx5/Makefile
+index facbdeb1..1a5b1755 100644
+--- a/arch/arm/mach-imx/mx5/Makefile
++++ b/arch/arm/mach-imx/mx5/Makefile
+@@ -9,6 +9,7 @@ obj-y := soc.o clock.o
+ obj-y += lowlevel_init.o
+ 
+ # common files for mx53 dram initialization
++obj-$(CONFIG_TARGET_CRESTRON_DMPS3) += mx53_dram.o
+ obj-$(CONFIG_TARGET_CRESTRON_XX50) += mx53_dram.o
+ obj-$(CONFIG_TARGET_MX53CX9020) += mx53_dram.o
+ obj-$(CONFIG_TARGET_MX53LOCO)   += mx53_dram.o
+diff --git a/board/crestron/dmps3/Kconfig b/board/crestron/dmps3/Kconfig
+new file mode 100644
+index 00000000..94d24f11
+--- /dev/null
++++ b/board/crestron/dmps3/Kconfig
+@@ -0,0 +1,18 @@
++if TARGET_CRESTRON_DMPS3
++
++config SYS_BOARD
++	default "dmps3"
++
++config SYS_VENDOR
++	default "crestron"
++
++config SYS_SOC
++	default "mx5"
++
++config SYS_CONFIG_NAME
++	default "crestron_dmps3"
++
++config IMX_CONFIG
++	default "board/crestron/dmps3/imximage.cfg"
++
++endif
+diff --git a/board/crestron/dmps3/MAINTAINERS b/board/crestron/dmps3/MAINTAINERS
+new file mode 100644
+index 00000000..7725f82a
+--- /dev/null
++++ b/board/crestron/dmps3/MAINTAINERS
+@@ -0,0 +1,7 @@
++CRESTRON DMPS3
++M:	unex <7575866+unex@users.noreply.github.com>
++S:	Maintained
++F:	board/crestron/dmps3/
++F:	include/configs/crestron_dmps3.h
++F:	configs/crestron_dmps3_defconfig
++F:	arch/arm/dts/imx53-crestron-dmps3*
+diff --git a/board/crestron/dmps3/Makefile b/board/crestron/dmps3/Makefile
+new file mode 100644
+index 00000000..6a8045aa
+--- /dev/null
++++ b/board/crestron/dmps3/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier: GPL-2.0+
++
++obj-y += dmps3.o
+diff --git a/board/crestron/dmps3/dmps3.c b/board/crestron/dmps3/dmps3.c
+new file mode 100644
+index 00000000..dbf777e4
+--- /dev/null
++++ b/board/crestron/dmps3/dmps3.c
+@@ -0,0 +1,511 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Crestron i.MX53 3-Series units: the DMPS3 family (DMPS3-4K-100-C) and
++ * the CP3 family (CP3N). board_late_init finds the family and selects
++ * the device tree of its default model. c3.txt on the boot partition can
++ * select another one (dmps3.env).
++ *
++ * U-Boot records its console output and writes it, with a snapshot of
++ * SoC registers, to a raw area of the boot card ("dmps3report"). Linux
++ * (c3-report) or a PC can read the area.
++ *
++ * Card layout:
++ *
++ *   0x000000  MBR
++ *   0x000400  this U-Boot, at most 0x80000 bytes (BOARD_SIZE_LIMIT)
++ *   0x080400  the boot configuration of the stock EBOOT with the MAC of the
++ *             unit (kept, see dmps3_mac())
++ *   0x100000  the A/B slot state (one sector, dmps3.env c3_ab_select)
++ *   0x200000  the report area (2 MiB)
++ *   16 MiB    p1 FAT32 (the kernels and DTBs of the slots, c3.txt), then
++ *             p2 and p3 ext4 (the root file systems of slots a and b), p4
++ *             ext4 (the data of the unit)
++ *
++ * Report area (LBA 0x1000, 0x1000 blocks):
++ *   0x000000  text: a header line, then the console record
++ *   0x100000  binary: the register snapshot of board_early_init_f
++ *
++ * The snapshot shows the pads and GPIOs as the boot ROM left them, before
++ * U-Boot changes a pad.
++ */
++
++#include <blk.h>
++#include <command.h>
++#include <console.h>
++#include <dm.h>
++#include <i2c.h>
++#include <env.h>
++#include <init.h>
++#include <membuf.h>
++#include <mmc.h>
++#include <net.h>
++#include <stdio.h>
++#include <time.h>
++#include <vsprintf.h>
++#include <version_string.h>
++#include <asm/global_data.h>
++#include <asm/io.h>
++#include <asm/arch/imx-regs.h>
++#include <asm/arch/iomux-mx53.h>
++#include <asm/mach-imx/iomux-v3.h>
++#include <linux/delay.h>
++#include <asm/arch/sys_proto.h>
++#include <linux/string.h>
++
++#include "eboot_init.h"
++
++DECLARE_GLOBAL_DATA_PTR;
++
++#define AIPS_OPACR(base, n)	((base) + 0x40 + 4 * (n))
++#define WDOG_WMCR(base)		((base) + 0x08)
++
++/* Raw DDR, free before and after relocation (U-Boot runs near 0x8f000000) */
++#define DMPS3_SNAP_ADDR		0x7e000000
++#define DMPS3_SNAP_MAX		0x100000
++#define DMPS3_BUF_ADDR		0x7c000000
++
++#define DMPS3_LOG_LBA		0x1000		/* 2 MiB */
++#define DMPS3_LOG_BLKS		0x1000		/* 2 MiB */
++#define DMPS3_LOG_SNAP_OFF	0x100000
++#define DMPS3_LOG_MAGIC		"DMPS3LOG"
++
++/*
++ * GPIO2_24 (pad EIM_CS1): EBOOT blinks it, probably a status LED.
++ * U-Boot uses it to show its progress: on at the start of U-Boot,
++ * off after board_late_init, three blinks after each report write.
++ */
++#define LED_BIT			24
++#define GPIO_DR(base)		((base) + 0x00)
++#define GPIO_GDIR(base)		((base) + 0x04)
++
++static void dmps3_led(int on)
++{
++	if (on)
++		setbits_le32(GPIO_DR(GPIO2_BASE_ADDR), BIT(LED_BIT));
++	else
++		clrbits_le32(GPIO_DR(GPIO2_BASE_ADDR), BIT(LED_BIT));
++}
++
++/* Set in board_late_init: the LED GPIO exists on the DMPS3 only */
++static int c3_is_dmps3;
++
++static void dmps3_led_blink(int n)
++{
++	if (!c3_is_dmps3)
++		return;
++	while (n--) {
++		dmps3_led(1);
++		mdelay(200);
++		dmps3_led(0);
++		mdelay(200);
++	}
++}
++
++#define SRC_BASE		0x53fd0000
++#define CCM_BASE		0x53fd4000
++#define IIM_BASE		0x63f98000
++#define ESDCTL_BASE		0x63fd9000
++
++struct dmps3_region {
++	const char *name;
++	u32 base;
++	u32 len;
++};
++
++/*
++ * Only blocks that are known to read without a bus error. A read of IIM
++ * fuse bank 4 at 0x63f99840 never completes on this board and stops the
++ * CPU: do not add the other fuse banks back.
++ */
++static const struct dmps3_region dmps3_regions[] = {
++	{ "SRC",	SRC_BASE,		0x10 },
++	{ "IOMUXC",	0x53fa8000,		0x900 },
++	{ "GPIO1",	0x53f84000,		0x20 },
++	{ "GPIO2",	0x53f88000,		0x20 },
++	{ "GPIO3",	0x53f8c000,		0x20 },
++	{ "GPIO4",	0x53f90000,		0x20 },
++	{ "GPIO5",	0x53fdc000,		0x20 },
++	{ "GPIO6",	0x53fe0000,		0x20 },
++	{ "GPIO7",	0x53fe4000,		0x20 },
++	{ "IIM",	IIM_BASE,		0x40 },
++	{ "IIM_B0",	IIM_BASE + 0x800,	0x80 },
++	{ "IIM_B1",	IIM_BASE + 0xc00,	0x80 },
++};
++
++/*
++ * Snapshot format: "DMPS3SNP", u32 count, then per region a header
++ * (char name[8], u32 base, u32 len) and len bytes of 32-bit reads.
++ */
++static void dmps3_snapshot(void)
++{
++	u8 *p = (u8 *)DMPS3_SNAP_ADDR;
++	u32 i, off;
++
++	memcpy(p, "DMPS3SNP", 8);
++	writel(ARRAY_SIZE(dmps3_regions), p + 8);
++	p += 12;
++	for (i = 0; i < ARRAY_SIZE(dmps3_regions); i++) {
++		const struct dmps3_region *r = &dmps3_regions[i];
++
++		memset(p, 0, 8);
++		strncpy((char *)p, r->name, 8);
++		writel(r->base, p + 8);
++		writel(r->len, p + 12);
++		p += 16;
++		for (off = 0; off < r->len; off += 4, p += 4)
++			writel(readl(r->base + off), p);
++	}
++}
++
++int board_early_init_f(void)
++{
++	int i;
++
++	/* Before any pad changes: the state of the boot ROM */
++	dmps3_snapshot();
++
++	/*
++	 * No pad or GPIO writes here: the board is not known yet (one image
++	 * serves the DMPS3 and the CP3N, see board_late_init).
++	 */
++
++	/* AIPS OPACR0-4 = 0: no supervisor-only peripherals */
++	for (i = 0; i < 5; i++) {
++		writel(0, AIPS_OPACR(AIPS1_BASE_ADDR, i));
++		writel(0, AIPS_OPACR(AIPS2_BASE_ADDR, i));
++	}
++	/*
++	 * The power-down counter of the watchdogs asserts WDOG_B 16 s after
++	 * reset. Turn it off. U-Boot does not start the watchdog.
++	 */
++	writew(0, WDOG_WMCR(WDOG1_BASE_ADDR));
++	writew(0, WDOG_WMCR(WDOG2_BASE_ADDR));
++	return 0;
++}
++
++int board_init(void)
++{
++	gd->bd->bi_boot_params = PHYS_SDRAM_1 + 0x100;
++	return 0;
++}
++
++/*
++ * The PHY resets, active low: GPIO2_0 (pad PATA_DATA0) and GPIO3_30 (pad
++ * EIM_D30). The board init of EBOOT drives both low on every boot and
++ * releases them only for a network boot. Do the same: the job script of
++ * the network test releases them in the order of EBOOT.
++ */
++static void dmps3_phy_reset_hold(void)
++{
++	imx_iomux_v3_setup_pad(NEW_PAD_CTRL(MX53_PAD_PATA_DATA0__GPIO2_0, 0x02));
++	imx_iomux_v3_setup_pad(NEW_PAD_CTRL(MX53_PAD_EIM_D30__GPIO3_30, 0x02));
++	clrbits_le32(GPIO_DR(GPIO2_BASE_ADDR), BIT(0));
++	setbits_le32(GPIO_GDIR(GPIO2_BASE_ADDR), BIT(0));
++	clrbits_le32(GPIO_DR(GPIO3_BASE_ADDR), BIT(30));
++	setbits_le32(GPIO_GDIR(GPIO3_BASE_ADDR), BIT(30));
++}
++
++/*
++ * GPIO2_25 (pad EIM_OE): the board init of EBOOT drives it high (pad 0xf2)
++ * and gives it an active-low pulse of 30 us right before it uses I2C3. It
++ * is probably the reset of the I2C3 I/O expander at 0x27. Do the same.
++ */
++/* Replay the board init of the stock EBOOT (eboot_init.h) */
++static void dmps3_eboot_board_init(void)
++{
++	const struct dmps3_init *e = dmps3_eboot_init;
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(dmps3_eboot_init); i++, e++) {
++		if (e->op == DMPS3_W)
++			writel(e->val, e->addr);
++		else if (e->op == DMPS3_SET)
++			setbits_le32(e->addr, e->val);
++		else
++			clrbits_le32(e->addr, e->val);
++	}
++}
++
++static void dmps3_gpio2_25_pulse(void)
++{
++	setbits_le32(GPIO_DR(GPIO2_BASE_ADDR), BIT(25));
++	setbits_le32(GPIO_GDIR(GPIO2_BASE_ADDR), BIT(25));
++	imx_iomux_v3_setup_pad(NEW_PAD_CTRL(MX53_PAD_EIM_OE__GPIO2_25, 0xf2));
++	udelay(100);
++	clrbits_le32(GPIO_DR(GPIO2_BASE_ADDR), BIT(25));
++	udelay(30);
++	setbits_le32(GPIO_DR(GPIO2_BASE_ADDR), BIT(25));
++	udelay(100);
++}
++
++/*
++ * The MAC of the unit: the boot configuration of the stock EBOOT on the
++ * card holds it (card offset 0x80424, the "Internal LAN" MAC, Crestron
++ * OUI 00:10:7f). The stock bootloader area after U-Boot is kept, so the
++ * block is still there. EBOOT falls back to the IIM fuses (bank 1, words
++ * 9 to 14), which are blank on the known unit. The I2C3 EEPROM at 0x50
++ * holds no MAC. U-Boot uses a random MAC when neither gives one.
++ */
++#define DMPS3_CFG_MAC_OFF	0x80424
++
++static void dmps3_mac(void)
++{
++	u8 *blk = (u8 *)(DMPS3_BUF_ADDR + 0x300000);
++	struct mmc *mmc = find_mmc_device(0);
++	u32 off = DMPS3_CFG_MAC_OFF & 0x1ff;
++	struct blk_desc *bd;
++	u8 mac[6], cur[6];
++
++	imx_get_mac_from_fuse(0, mac);
++	if (is_valid_ethaddr(mac)) {
++		printf("DMPS3: MAC from the fuses\n");
++	} else {
++		if (!mmc || mmc_init(mmc))
++			return;
++		bd = mmc_get_blk_desc(mmc);
++		if (!bd || blk_dread(bd, DMPS3_CFG_MAC_OFF / 512, 1, blk) != 1)
++			return;
++		memcpy(mac, blk + off, 6);
++		if (!is_valid_ethaddr(mac) || mac[0] || mac[1] != 0x10 || mac[2] != 0x7f) {
++			printf("DMPS3: no MAC in the EBOOT configuration\n");
++			return;
++		}
++		printf("DMPS3: MAC from the EBOOT configuration on the card\n");
++	}
++	if (!eth_env_get_enetaddr("ethaddr", cur) || memcmp(cur, mac, 6))
++		eth_env_set_enetaddr("ethaddr", mac);
++}
++
++/*
++ * The USB hub (SMSC USB2517) behind USB Host1, with the IN and OUT MCUs,
++ * the Sahara HID device, the LAN9500 and the four rear USB ports. The stock
++ * USB host driver (hcd_hsh1.dll) powers it with GPIO3_16 (pad EIM_D16,
++ * high) and resets it with GPIO6_6 (pad EIM_A23, active low). U-Boot keeps
++ * it off and in reset here, dmps3_usb in the environment turns it on after
++ * the MCU release.
++ */
++static void dmps3_hub_hold(void)
++{
++	clrbits_le32(GPIO_DR(GPIO3_BASE_ADDR), BIT(16));
++	setbits_le32(GPIO_GDIR(GPIO3_BASE_ADDR), BIT(16));
++	imx_iomux_v3_setup_pad(NEW_PAD_CTRL(MX53_PAD_EIM_D16__GPIO3_16, 0x84));
++	clrbits_le32(GPIO_DR(GPIO6_BASE_ADDR), BIT(6));
++	setbits_le32(GPIO_GDIR(GPIO6_BASE_ADDR), BIT(6));
++	imx_iomux_v3_setup_pad(NEW_PAD_CTRL(MX53_PAD_EIM_A23__GPIO6_6, 0x84));
++}
++
++/*
++ * The board. The CPU module is the same in the DMPS3 and the CP3 family
++ * (same DCD, same EBOOT base). The CP3 base boards have an I/O expander at
++ * I2C3 0x74 (PCA9539 class, register 0 = BaseBoardId of EBOOT). The DMPS3
++ * has no device there (EBOOT reads 0xff), but has the PCA9698 at 0x27.
++ * Both stock EBOOTs read 0x74 at every cold boot, so the probe is safe.
++ * A board with 0x74 gets no DMPS3 writes.
++ */
++enum { C3_DMPS3, C3_CP3 };
++
++static int c3_detect(int *base_id)
++{
++	struct udevice *bus, *dev;
++	u8 v;
++
++	*base_id = -1;
++	if (uclass_get_device_by_seq(UCLASS_I2C, 2, &bus))
++		return C3_DMPS3;
++	if (dm_i2c_probe(bus, 0x74, 0, &dev))
++		return C3_DMPS3;
++	if (!dm_i2c_read(dev, 0, &v, 1))
++		*base_id = v;
++	return C3_CP3;
++}
++
++/*
++ * CP3 family: expander 0x74 port 1 as the stock OS sets it (gio.dll, start
++ * value 0x85): bit 0 IO_RESET_N high (I/O processor
++ * running), bit 1 the SW-R button (input), bit 3 LED off, bit 7 LP_GPIO3
++ * high, bits 2 and 4-6 as stock. The output register first, then the
++ * directions, so no pin glitches through a wrong level.
++ */
++static void cp3_expander_init(void)
++{
++	struct udevice *bus, *dev;
++	u8 v;
++
++	if (uclass_get_device_by_seq(UCLASS_I2C, 2, &bus) || dm_i2c_probe(bus, 0x74, 0, &dev))
++		return;
++	v = 0x85;
++	dm_i2c_write(dev, 3, &v, 1);
++	v = 0x02;
++	dm_i2c_write(dev, 7, &v, 1);
++}
++
++/*
++ * CP3 family USB hub (stock hcd driver, same pins as the DMPS3): power on
++ * with GPIO3_16 (pad EIM_D16, high), then release the reset GPIO6_6 (pad
++ * EIM_A23, active low) after a short low pulse. USB Host1 PHY: clear
++ * UH1_PHY_CTRL_0 bit 10, as on the DMPS3. The I/O processor and the
++ * COM UARTs are on this hub.
++ */
++static void cp3_hub_on(void)
++{
++	clrbits_le32(0x53f8081c, BIT(10));
++	clrbits_le32(GPIO_DR(GPIO6_BASE_ADDR), BIT(6));
++	setbits_le32(GPIO_GDIR(GPIO6_BASE_ADDR), BIT(6));
++	imx_iomux_v3_setup_pad(NEW_PAD_CTRL(MX53_PAD_EIM_A23__GPIO6_6, 0x84));
++	setbits_le32(GPIO_DR(GPIO3_BASE_ADDR), BIT(16));
++	setbits_le32(GPIO_GDIR(GPIO3_BASE_ADDR), BIT(16));
++	imx_iomux_v3_setup_pad(NEW_PAD_CTRL(MX53_PAD_EIM_D16__GPIO3_16, 0x84));
++	mdelay(10);
++	setbits_le32(GPIO_DR(GPIO6_BASE_ADDR), BIT(6));
++	mdelay(1);
++}
++
++int board_late_init(void)
++{
++	u32 sbmr = readl(SRC_BASE + 0x04);
++	u32 srsr = readl(SRC_BASE + 0x08);
++	int board, base_id;
++
++	printf("DMPS3: SRC_SBMR=0x%08x SRC_SRSR=0x%08x\n", sbmr, srsr);
++	printf("DMPS3: IIM bank0 word1 (BOOT/SEC)=0x%02x word4=0x%02x\n",
++	       readl(IIM_BASE + 0x804) & 0xff, readl(IIM_BASE + 0x810) & 0xff);
++	printf("DMPS3: DRAM bank0 0x%08lx size 0x%08lx, bank1 0x%08lx size 0x%08lx\n",
++	       (ulong)gd->dram[0].start, (ulong)gd->dram[0].size,
++	       (ulong)gd->dram[1].start, (ulong)gd->dram[1].size);
++	dmps3_mac();
++	board = c3_detect(&base_id);
++	env_set_hex("c3_base_board_id", base_id & 0xffff);
++	if (board == C3_CP3) {
++		/*
++		 * Known BaseBoardIds: 0xf3 = CP3N. Another model of the CP3
++		 * family starts with the CP3N device tree. c3.txt can select
++		 * its own device tree.
++		 */
++		if ((base_id & 0xff) == 0xf3)
++			printf("C3: CP3 family base board (I2C3 0x74, BaseBoardId 0xf3): CP3N\n");
++		else
++			printf("C3: CP3 family base board (I2C3 0x74), unknown BaseBoardId 0x%02x: CP3N defaults\n",
++			       base_id & 0xff);
++		env_set("c3_board", "cp3n");
++		env_set("fdtfile", "imx53-crestron-cp3n.dtb");
++		cp3_expander_init();
++		cp3_hub_on();
++		return 0;
++	}
++	/*
++	 * U-Boot cannot tell the models of the DMPS3 family apart. All
++	 * start with the DMPS3-4K-100-C device tree. c3.txt can select the
++	 * device tree of another model.
++	 */
++	printf("C3: no device at I2C3 0x74: DMPS3 family, DMPS3-4K-100-C defaults\n");
++	env_set("c3_board", "dmps3");
++	c3_is_dmps3 = 1;
++	env_set("fdtfile", "imx53-crestron-dmps3-4k-100-c.dtb");
++	dmps3_eboot_board_init();
++	dmps3_phy_reset_hold();
++	dmps3_hub_hold();
++	dmps3_gpio2_25_pulse();
++	imx_iomux_v3_setup_pad(MX53_PAD_EIM_CS1__GPIO2_24);
++	setbits_le32(GPIO_GDIR(GPIO2_BASE_ADDR), BIT(LED_BIT));
++	dmps3_led_blink(2);
++	return 0;
++}
++
++int checkboard(void)
++{
++	puts("Board: Crestron i.MX53 3-Series (DMPS3 family, CP3 family)\n");
++	return 0;
++}
++
++/*
++ * The boot card: the card with our IVT at 0x400 (entry = CONFIG_TEXT_BASE).
++ * The stock EBOOT has another entry, so a stock card never matches.
++ */
++static struct blk_desc *dmps3_find_card(int *devp)
++{
++	u32 *blk = (u32 *)(DMPS3_BUF_ADDR + 0x300000);
++	int dev;
++
++	for (dev = 0; dev < 1; dev++) {
++		struct mmc *mmc = find_mmc_device(dev);
++		struct blk_desc *bd;
++
++		if (!mmc || mmc_init(mmc))
++			continue;
++		bd = mmc_get_blk_desc(mmc);
++		if (!bd || blk_dread(bd, 2, 1, blk) != 1)
++			continue;
++		printf("DMPS3: mmc%d: %llu blocks, block 2: %08x %08x\n", dev,
++		       (unsigned long long)bd->lba, blk[0], blk[1]);
++		/* The IVT tag may be cleared (0x00): a card the ROM skips */
++		if ((blk[0] & ~0xff) == 0x40200000 && blk[1] == CONFIG_TEXT_BASE) {
++			*devp = dev;
++			return bd;
++		}
++	}
++	return NULL;
++}
++
++static int do_dmps3report(struct cmd_tbl *cmdtp, int flag, int argc,
++			  char *const argv[])
++{
++	static unsigned long boot_no;
++	const char *stage = argc > 1 ? argv[1] : "-";
++	u8 *buf = (u8 *)DMPS3_BUF_ADDR;
++	struct blk_desc *bd;
++	char *rec, *hdr;
++	int dev, len, n, max;
++	u32 snap_len;
++
++	bd = dmps3_find_card(&dev);
++	if (!bd) {
++		printf("DMPS3: no card with this U-Boot found, no report\n");
++		return CMD_RET_FAILURE;
++	}
++	if (blk_dread(bd, DMPS3_LOG_LBA, 1, buf) != 1) {
++		printf("DMPS3: cannot read the report area\n");
++		return CMD_RET_FAILURE;
++	}
++	if (memcmp(buf, DMPS3_LOG_MAGIC, 8)) {
++		for (n = 0; n < 512; n++)
++			if (buf[n] && buf[n] != 0xff)
++				break;
++		if (n < 512) {
++			printf("DMPS3: report area is not empty, no report\n");
++			return CMD_RET_FAILURE;
++		}
++	}
++	if (!boot_no) {
++		char *p = strstr((char *)buf, " boot=");
++
++		boot_no = 1;
++		if (!memcmp(buf, DMPS3_LOG_MAGIC, 8) && p && p < (char *)buf + 512)
++			boot_no = simple_strtoul(p + 6, NULL, 10) + 1;
++	}
++
++	memset(buf, 0, DMPS3_LOG_BLKS * 512);
++	hdr = (char *)buf;
++	len = snprintf(hdr, 512, "%s boot=%lu stage=%s mmc=%d time_ms=%lu\n%s\n",
++		       DMPS3_LOG_MAGIC, boot_no, stage, dev, get_timer(0),
++		       version_string);
++	/* The whole console record, without consuming it */
++	max = DMPS3_LOG_SNAP_OFF - len - 1;
++	n = membuf_getraw((struct membuf *)&gd->console_out, max, false, &rec);
++	if (n > 0)
++		memcpy(hdr + len, rec, n);
++	snap_len = DMPS3_SNAP_MAX;
++	memcpy(buf + DMPS3_LOG_SNAP_OFF, (void *)DMPS3_SNAP_ADDR, snap_len);
++
++	if (blk_dwrite(bd, DMPS3_LOG_LBA, DMPS3_LOG_BLKS, buf) != DMPS3_LOG_BLKS) {
++		printf("DMPS3: report write failed\n");
++		return CMD_RET_FAILURE;
++	}
++	dmps3_led_blink(3);
++	printf("DMPS3: report '%s' written to mmc%d LBA 0x%x (%d bytes of console)\n",
++	       stage, dev, DMPS3_LOG_LBA, n > 0 ? n : 0);
++	return CMD_RET_SUCCESS;
++}
++
++U_BOOT_CMD(dmps3report, 2, 0, do_dmps3report,
++	   "write the console record and the register snapshot to the boot card",
++	   "[stage]");
+diff --git a/board/crestron/dmps3/dmps3.env b/board/crestron/dmps3/dmps3.env
+new file mode 100644
+index 00000000..5efdaabc
+--- /dev/null
++++ b/board/crestron/dmps3/dmps3.env
+@@ -0,0 +1,237 @@
++/*
++ * Default environment of the Crestron i.MX53 board (DMPS3 family, CP3
++ * family). The environment is not saved (ENV_IS_NOWHERE).
++ *
++ * board_late_init finds the board family and sets c3_board, fdtfile and
++ * c3_base_board_id. c3_boot then selects the slot (c3_ab_select), reads
++ * c3.txt from the boot partition (a file of "name=value" lines that can
++ * change any variable, for example fdtfile), brings up the Ethernet of a
++ * DMPS3, writes the boot report to the card and starts Linux from the
++ * slot.
++ */
++
++/*
++ * The Ethernet bring-up (from the stock EBOOT): reset the STM32s as EBOOT
++ * does (expander port 4 bits 7:6 as outputs, low), then release them
++ * (high): they power the switch and two PHYs. Then enable the Ethernet
++ * parts on the I2C3 expander 0x27, release the PHY resets one after the
++ * other and move the PHYs to the MDIO addresses 0xe, 0 and 0xd (both
++ * reset PHYs come up at address 1), then let the 88E6097 (SMI address 8)
++ * forward on ports 5 and 6.
++ */
++dmps3_eth=
++	echo "== eth: reset and release the STM32s (0x27 port 4 bits 7:6), wait 10 s";
++	i2c dev 2;
++	i2c read 0x27 0x1c 1 0xb0f00000;
++	setexpr.b v *0xb0f00000 '&' 0x3f;
++	i2c mw 0x27 0x1c ${v};
++	i2c read 0x27 0xc 1 0xb0f00000;
++	setexpr.b v *0xb0f00000 '&' 0x3f;
++	i2c mw 0x27 0xc ${v};
++	sleep 1;
++	i2c read 0x27 0xc 1 0xb0f00000;
++	setexpr.b v *0xb0f00000 '|' 0xc0;
++	i2c mw 0x27 0xc ${v};
++	sleep 10;
++	run dmps3_fan;
++	echo "== eth: expander port 2";
++	i2c read 0x27 0x1a 1 0xb0f00000;
++	setexpr.b v *0xb0f00000 '&' 0x6e;
++	i2c mw 0x27 0x1a ${v};
++	i2c read 0x27 0xa 1 0xb0f00000;
++	setexpr.b v *0xb0f00000 '&' 0x6e;
++	i2c mw 0x27 0xa ${v};
++	sleep 1;
++	echo "== eth: PHY 0 -> 0xe, forced 100 full";
++	mii write 0 0x12 0x406e;
++	mii write 0xe 0x12 0x406e;
++	mii write 0xe 0 0x2100;
++	mii write 0xe 0 0xa100;
++	echo "== eth: GPIO2_0 PHY 1 -> 0, forced 100 full";
++	gpio set GPIO2_0;
++	sleep 1;
++	mii write 1 0x12 0x4060;
++	mii write 0 0x12 0x4060;
++	mii write 0 0 0x2100;
++	mii write 0 0 0xa100;
++	echo "== eth: GPIO3_30 PHY 1 -> 0xd, autoneg";
++	gpio set GPIO3_30;
++	sleep 1;
++	mii write 1 0x12 0x40ed;
++	mii write 0xd 0x12 0x40ed;
++	mii write 0xd 0 0x1000;
++	mii write 0xd 0 0x9200;
++	i2c read 0x27 0xa 1 0xb0f00000;
++	setexpr.b v *0xb0f00000 '|' 0x10;
++	i2c mw 0x27 0xa ${v};
++	echo "== eth: 88E6097";
++	mii write 8 1 0x0001;
++	mii write 8 0 0x9764;
++	mii write 8 1 0x5555;
++	mii write 8 0 0x977a;
++	mii write 8 1 0x007c;
++	mii write 8 0 0x9604;
++	mii write 8 1 0x007c;
++	mii write 8 0 0x9624;
++	mii write 8 1 0x007c;
++	mii write 8 0 0x9644;
++	mii write 8 1 0x007c;
++	mii write 8 0 0x9664;
++	mii write 8 1 0x007c;
++	mii write 8 0 0x9684;
++	mii write 8 1 0x007c;
++	mii write 8 0 0x96e4;
++	mii write 8 1 0x007c;
++	mii write 8 0 0x9704;
++	mii write 8 1 0x007c;
++	mii write 8 0 0x9724;
++	mii write 8 1 0x007c;
++	mii write 8 0 0x9744;
++	mii write 8 1 0x007f;
++	mii write 8 0 0x96a4;
++	mii write 8 1 0x0480;
++	mii write 8 0 0x96a8;
++	mii write 8 1 0x007d;
++	mii write 8 0 0x96a1;
++	mii write 8 1 0x007f;
++	mii write 8 0 0x96c4;
++	mii write 8 1 0x0480;
++	mii write 8 0 0x96c8;
++	mii write 8 1 0x007d;
++	mii write 8 0 0x96c1;
++	sleep 3;
++	mii info;
++	echo "== eth: done";
++	run dmps3_usb
++
++/*
++ * The USB hub with the MCUs (in the order of the stock OS):
++ * expander port 2 all outputs with the front panel reset released and the
++ * four USB port enables low (on), H1 PHY: clear UH1_PHY_CTRL_0 bit 10, hub
++ * power on (GPIO3_16), then release the hub reset (GPIO6_6). Linux finds
++ * the hub when its USB host starts.
++ */
++dmps3_usb=
++	echo "== usb: hub on";
++	i2c dev 2;
++	i2c read 0x27 0xa 1 0xb0f00000;
++	setexpr.b v *0xb0f00000 '|' 0x02;
++	i2c mw 0x27 0xa ${v};
++	i2c mw 0x27 0x1a 0x00;
++	setexpr.l v *0x53f8081c '&' 0xfffffbff;
++	mw.l 0x53f8081c ${v};
++	gpio set GPIO3_16;
++	sleep 1;
++	gpio set GPIO6_6
++
++/*
++ * Fans: an LM63 on I2C3 0x4c (manufacturer 0x01, revision 0x41) drives
++ * them with PWM. The board inverts the PWM. At power on (PWM 0, polarity
++ * bit clear) the fans run at full speed. U-Boot sets:
++ * - reg 0x4d = 8: 360 kHz / (2 x 8) = 22.5 kHz PWM (the default 7.8 kHz
++ *   whines), 16 steps.
++ * - reg 0x4c = dmps3_fan_pwm (of 16), then reg 0x4a = 0x30 (manual PWM,
++ *   polarity bit set): the polarity bit undoes the inversion of the board,
++ *   so 4 of 16 is 25 % fan speed.
++ * Linux (dmps3-fan) then puts the chip into its automatic mode.
++ */
++dmps3_fan_pwm=0x04
++dmps3_fan=
++	i2c dev 2;
++	i2c mw 0x4c 0x4d 0x08;
++	i2c mw 0x4c 0x4c ${dmps3_fan_pwm};
++	i2c mw 0x4c 0x4a 0x30;
++	echo "== fan: LM63 22.5 kHz, PWM ${dmps3_fan_pwm} of 16"
++
++/*
++ * The kernel arguments. c3.board and c3.base_board_id tell Linux what
++ * U-Boot found (c3-board, c3-report), c3.slot the slot (c3-update).
++ * c3-init mounts the data partition before it starts OpenRC.
++ * c3_extra_bootargs is for c3.txt.
++ */
++c3_bootargs=console=ttymxc0,115200 clk_ignore_unused init=/sbin/c3-init
++c3_kernel_addr=0x70800000
++c3_fdt_addr=0x71f00000
++c3_txt_addr=0x72000000
++c3_state_addr=0x72100000
++
++/*
++ * A/B slots: the root file system of slot a is p2, of slot b p3. The
++ * kernel and the DTBs of a slot are in a/ or b/ on p1. The slot state is
++ * one text sector at card LBA 0x800 (c3-update writes it). It starts
++ * with "c3_ab=1" and ends with a NUL:
++ *   c3_ab=1      the sector holds a state
++ *   c3_slot=a    the good slot
++ *   c3_try=b     the slot to try after an update (not set: no try)
++ *   c3_tries=1   the starts of c3_try so far (hex)
++ * c3_ab_select counts each start of c3_try and saves the count before
++ * Linux starts. After 3 starts without a confirm from Linux (c3-update
++ * confirm sets c3_slot to the tried slot), it ends the try and starts
++ * the good slot again. c3_boot_slot is the slot of this start. c3.txt
++ * can change it.
++ */
++c3_state_lba=0x800
++c3_ab_save=
++	setenv c3_ab 1;
++	mw.b ${c3_state_addr} 0 0x200;
++	env export -t ${c3_state_addr} c3_ab c3_slot c3_try c3_tries &&
++	mmc write ${c3_state_addr} ${c3_state_lba} 1
++c3_ab_select=
++	setenv c3_ab; setenv c3_slot; setenv c3_try; setenv c3_tries;
++	mw.b ${c3_state_addr} 0 0x400;
++	if mmc dev 0 && mmc read ${c3_state_addr} ${c3_state_lba} 1 &&
++	   itest.l *${c3_state_addr} == 0x615f3363; then
++		env import -t ${c3_state_addr} - c3_ab c3_slot c3_try c3_tries;
++	fi;
++	if test "${c3_ab}" != 1; then setenv c3_try; fi;
++	if test "${c3_slot}" != b; then setenv c3_slot a; fi;
++	if test "${c3_try}" != a && test "${c3_try}" != b; then setenv c3_try; fi;
++	if test "${c3_try}" = "${c3_slot}"; then setenv c3_try; fi;
++	setenv c3_boot_slot ${c3_slot};
++	if test -n "${c3_try}"; then
++		if test -z "${c3_tries}"; then setenv c3_tries 0; fi;
++		if itest ${c3_tries} -lt 3; then
++			setexpr c3_tries ${c3_tries} + 1;
++			setenv c3_boot_slot ${c3_try};
++			echo "== slot ${c3_try}: start ${c3_tries} of 3 (good slot ${c3_slot})";
++		else
++			echo "== slot ${c3_try}: 3 starts with no confirm, back to slot ${c3_slot}";
++			setenv c3_try; setenv c3_tries;
++		fi;
++		run c3_ab_save;
++	fi;
++	echo "== slot ${c3_boot_slot}"
++
++/*
++ * Linux from the card: <slot>/zImage on p1, the DTB from <slot>/ or else
++ * from the top folder of p1 (a DTB that the user adds), the root file
++ * system of the slot.
++ */
++c3_card_linux=
++	if test "${c3_boot_slot}" = b; then setenv c3_root /dev/mmcblk0p3; else setenv c3_root /dev/mmcblk0p2; fi;
++	setenv c3_dtb;
++	if fatload mmc 0:1 ${c3_fdt_addr} ${c3_boot_slot}/${fdtfile}; then setenv c3_dtb ${c3_boot_slot}/${fdtfile}; fi;
++	if test -z "${c3_dtb}" && fatload mmc 0:1 ${c3_fdt_addr} ${fdtfile}; then setenv c3_dtb ${fdtfile}; fi;
++	if test -n "${c3_dtb}" && fatload mmc 0:1 ${c3_kernel_addr} ${c3_boot_slot}/zImage; then
++		echo "== Linux: ${c3_boot_slot}/zImage, ${c3_dtb}, root ${c3_root}";
++		setenv bootargs ${c3_bootargs} c3.board=${c3_board} c3.base_board_id=${c3_base_board_id} c3.slot=${c3_boot_slot} root=${c3_root} rootwait ro ${c3_extra_bootargs};
++		bootz ${c3_kernel_addr} - ${c3_fdt_addr};
++	fi
++
++/* c3.txt on p1: "name=value" lines, "#" lines are comments */
++c3_txt=
++	if fatload mmc 0:1 ${c3_txt_addr} c3.txt; then
++		env import -t -r ${c3_txt_addr} ${filesize} &&
++		echo "== c3.txt: board ${c3_board}, fdtfile ${fdtfile}, slot ${c3_boot_slot}";
++	fi
++
++/* A try that does not start: reset, so that c3_ab_select counts it. */
++c3_boot=
++	run c3_ab_select;
++	run c3_txt;
++	if test "${c3_board}" = dmps3; then run dmps3_eth; fi;
++	dmps3report linux;
++	run c3_card_linux;
++	echo "== no Linux in slot ${c3_boot_slot}";
++	dmps3report nolinux;
++	if test -n "${c3_try}"; then echo "== reset for the next start"; reset; fi
+diff --git a/board/crestron/dmps3/eboot_init.h b/board/crestron/dmps3/eboot_init.h
+new file mode 100644
+index 00000000..3b905425
+--- /dev/null
++++ b/board/crestron/dmps3/eboot_init.h
+@@ -0,0 +1,284 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * The board init of the stock EBOOT of the DMPS3 (card EBOOT 1.40, code
++ * 0x8009e62c to 0x8009f100): 267 IOMUXC and GPIO writes in their order.
++ * The board code replays the table in board_late_init().
++ */
++
++enum dmps3_init_op { DMPS3_W, DMPS3_SET, DMPS3_CLR };
++
++struct dmps3_init {
++	u8 op;
++	u32 addr;
++	u32 val;
++};
++
++static const struct dmps3_init dmps3_eboot_init[] = {
++	{ DMPS3_W,   0x53fa84a0, 0x000000c2 },	/* PAD EIM_D31 */
++	{ DMPS3_W,   0x53fa8158, 0x00000001 },	/* MUX EIM_D31 */
++	{ DMPS3_CLR, 0x53f8c000, 0x80000000 },	/* GPIO3_DR clear 31 */
++	{ DMPS3_SET, 0x53f8c004, 0x80000000 },	/* GPIO3_GDIR set 31 */
++	{ DMPS3_W,   0x53fa8528, 0x000000f2 },	/* PAD EIM_DA15 */
++	{ DMPS3_W,   0x53fa81d8, 0x00000001 },	/* MUX EIM_DA15 */
++	{ DMPS3_SET, 0x53f8c000, 0x00008000 },	/* GPIO3_DR set 15 */
++	{ DMPS3_SET, 0x53f8c004, 0x00008000 },	/* GPIO3_GDIR set 15 */
++	{ DMPS3_W,   0x53fa8534, 0x000000d2 },	/* PAD EIM_WAIT */
++	{ DMPS3_W,   0x53fa81e4, 0x00000001 },	/* MUX EIM_WAIT */
++	{ DMPS3_SET, 0x53fdc000, 0x00000001 },	/* GPIO5_DR set 0 */
++	{ DMPS3_SET, 0x53fdc004, 0x00000001 },	/* GPIO5_GDIR set 0 */
++	{ DMPS3_W,   0x53fa84d0, 0x000000d2 },	/* PAD EIM_CS1 */
++	{ DMPS3_W,   0x53fa8184, 0x00000001 },	/* MUX EIM_CS1 */
++	{ DMPS3_CLR, 0x53f88000, 0x01000000 },	/* GPIO2_DR clear 24 */
++	{ DMPS3_SET, 0x53f88004, 0x01000000 },	/* GPIO2_GDIR set 24 */
++	{ DMPS3_W,   0x53fa8480, 0x000000d2 },	/* PAD EIM_EB3 */
++	{ DMPS3_W,   0x53fa8138, 0x00000001 },	/* MUX EIM_EB3 */
++	{ DMPS3_SET, 0x53f88000, 0x80000000 },	/* GPIO2_DR set 31 */
++	{ DMPS3_SET, 0x53f88004, 0x80000000 },	/* GPIO2_GDIR set 31 */
++	{ DMPS3_W,   0x53fa84d4, 0x000000f2 },	/* PAD EIM_OE */
++	{ DMPS3_W,   0x53fa8188, 0x00000001 },	/* MUX EIM_OE */
++	{ DMPS3_SET, 0x53f88000, 0x02000000 },	/* GPIO2_DR set 25 */
++	{ DMPS3_SET, 0x53f88004, 0x02000000 },	/* GPIO2_GDIR set 25 */
++	{ DMPS3_W,   0x53fa8430, 0x000000c2 },	/* PAD CSI0_DAT17 */
++	{ DMPS3_W,   0x53fa8104, 0x00000001 },	/* MUX CSI0_DAT17 */
++	{ DMPS3_SET, 0x53fe0000, 0x00000008 },	/* GPIO6_DR set 3 */
++	{ DMPS3_SET, 0x53fe0004, 0x00000008 },	/* GPIO6_GDIR set 3 */
++	{ DMPS3_W,   0x53fa8484, 0x000000e2 },	/* PAD EIM_D24 */
++	{ DMPS3_W,   0x53fa813c, 0x00000001 },	/* MUX EIM_D24 */
++	{ DMPS3_CLR, 0x53f8c000, 0x01000000 },	/* GPIO3_DR clear 24 */
++	{ DMPS3_SET, 0x53f8c004, 0x01000000 },	/* GPIO3_GDIR set 24 */
++	{ DMPS3_W,   0x53fa8600, 0x000000e2 },	/* PAD PATA_INTRQ */
++	{ DMPS3_W,   0x53fa8280, 0x00000001 },	/* MUX PATA_INTRQ */
++	{ DMPS3_CLR, 0x53fe4000, 0x00000004 },	/* GPIO7_DR clear 2 */
++	{ DMPS3_SET, 0x53fe4004, 0x00000004 },	/* GPIO7_GDIR set 2 */
++	{ DMPS3_W,   0x53fa86a8, 0x000000c2 },	/* PAD GPIO_1 */
++	{ DMPS3_W,   0x53fa8318, 0x00000004 },	/* MUX GPIO_1 */
++	{ DMPS3_W,   0x53fa847c, 0x000000e2 },	/* PAD EIM_D23 */
++	{ DMPS3_W,   0x53fa8134, 0x00000001 },	/* MUX EIM_D23 */
++	{ DMPS3_SET, 0x53f8c000, 0x00800000 },	/* GPIO3_DR set 23 */
++	{ DMPS3_SET, 0x53f8c004, 0x00800000 },	/* GPIO3_GDIR set 23 */
++	{ DMPS3_W,   0x53fa849c, 0x000000e2 },	/* PAD EIM_D30 */
++	{ DMPS3_W,   0x53fa8154, 0x00000001 },	/* MUX EIM_D30 */
++	{ DMPS3_CLR, 0x53f8c000, 0x40000000 },	/* GPIO3_DR clear 30 */
++	{ DMPS3_SET, 0x53f8c004, 0x40000000 },	/* GPIO3_GDIR set 30 */
++	{ DMPS3_W,   0x53fa8628, 0x000000e2 },	/* PAD PATA_DATA0 */
++	{ DMPS3_W,   0x53fa82a4, 0x00000001 },	/* MUX PATA_DATA0 */
++	{ DMPS3_CLR, 0x53f88000, 0x00000001 },	/* GPIO2_DR clear 0 */
++	{ DMPS3_SET, 0x53f88004, 0x00000001 },	/* GPIO2_GDIR set 0 */
++	{ DMPS3_W,   0x53fa8490, 0x000000e2 },	/* PAD EIM_D27 */
++	{ DMPS3_W,   0x53fa8148, 0x00000001 },	/* MUX EIM_D27 */
++	{ DMPS3_SET, 0x53f8c000, 0x08000000 },	/* GPIO3_DR set 27 */
++	{ DMPS3_SET, 0x53f8c004, 0x08000000 },	/* GPIO3_GDIR set 27 */
++	{ DMPS3_W,   0x53fa8498, 0x000000e2 },	/* PAD EIM_D29 */
++	{ DMPS3_W,   0x53fa8150, 0x00000001 },	/* MUX EIM_D29 */
++	{ DMPS3_SET, 0x53f8c000, 0x20000000 },	/* GPIO3_DR set 29 */
++	{ DMPS3_SET, 0x53f8c004, 0x20000000 },	/* GPIO3_GDIR set 29 */
++	{ DMPS3_W,   0x53fa8458, 0x000000e2 },	/* PAD EIM_A25 */
++	{ DMPS3_W,   0x53fa8110, 0x00000001 },	/* MUX EIM_A25 */
++	{ DMPS3_SET, 0x53fdc000, 0x00000004 },	/* GPIO5_DR set 2 */
++	{ DMPS3_SET, 0x53fdc004, 0x00000004 },	/* GPIO5_GDIR set 2 */
++	{ DMPS3_W,   0x53fa8690, 0x000000e2 },	/* PAD SD2_DATA3 */
++	{ DMPS3_W,   0x53fa8304, 0x00000001 },	/* MUX SD2_DATA3 */
++	{ DMPS3_SET, 0x53f84000, 0x00001000 },	/* GPIO1_DR set 12 */
++	{ DMPS3_SET, 0x53f84004, 0x00001000 },	/* GPIO1_GDIR set 12 */
++	{ DMPS3_W,   0x53fa8488, 0x000000e2 },	/* PAD EIM_D25 */
++	{ DMPS3_W,   0x53fa8140, 0x00000001 },	/* MUX EIM_D25 */
++	{ DMPS3_SET, 0x53f8c000, 0x02000000 },	/* GPIO3_DR set 25 */
++	{ DMPS3_SET, 0x53f8c004, 0x02000000 },	/* GPIO3_GDIR set 25 */
++	{ DMPS3_W,   0x53fa8514, 0x000000e2 },	/* PAD EIM_DA10 */
++	{ DMPS3_W,   0x53fa81c4, 0x00000001 },	/* MUX EIM_DA10 */
++	{ DMPS3_SET, 0x53f8c000, 0x00000400 },	/* GPIO3_DR set 10 */
++	{ DMPS3_SET, 0x53f8c004, 0x00000400 },	/* GPIO3_GDIR set 10 */
++	{ DMPS3_W,   0x53fa84cc, 0x000000e2 },	/* PAD EIM_CS0 */
++	{ DMPS3_W,   0x53fa8180, 0x00000001 },	/* MUX EIM_CS0 */
++	{ DMPS3_CLR, 0x53f88000, 0x00800000 },	/* GPIO2_DR clear 23 */
++	{ DMPS3_SET, 0x53f88004, 0x00800000 },	/* GPIO2_GDIR set 23 */
++	{ DMPS3_W,   0x53fa84d8, 0x000000e2 },	/* PAD EIM_RW */
++	{ DMPS3_W,   0x53fa818c, 0x00000001 },	/* MUX EIM_RW */
++	{ DMPS3_SET, 0x53f88000, 0x04000000 },	/* GPIO2_DR set 26 */
++	{ DMPS3_CLR, 0x53f88004, 0x04000000 },	/* GPIO2_GDIR clear 26 */
++	{ DMPS3_W,   0x53fa84c4, 0x000000e2 },	/* PAD EIM_A17 */
++	{ DMPS3_W,   0x53fa8178, 0x00000001 },	/* MUX EIM_A17 */
++	{ DMPS3_SET, 0x53f88000, 0x00200000 },	/* GPIO2_DR set 21 */
++	{ DMPS3_SET, 0x53f88004, 0x00200000 },	/* GPIO2_GDIR set 21 */
++	{ DMPS3_W,   0x53fa862c, 0x000000e2 },	/* PAD PATA_DATA1 */
++	{ DMPS3_W,   0x53fa82a8, 0x00000001 },	/* MUX PATA_DATA1 */
++	{ DMPS3_SET, 0x53f88000, 0x00000002 },	/* GPIO2_DR set 1 */
++	{ DMPS3_CLR, 0x53f88004, 0x00000002 },	/* GPIO2_GDIR clear 1 */
++	{ DMPS3_W,   0x53fa8630, 0x000000e2 },	/* PAD PATA_DATA2 */
++	{ DMPS3_W,   0x53fa82ac, 0x00000001 },	/* MUX PATA_DATA2 */
++	{ DMPS3_SET, 0x53f88000, 0x00000004 },	/* GPIO2_DR set 2 */
++	{ DMPS3_CLR, 0x53f88004, 0x00000004 },	/* GPIO2_GDIR clear 2 */
++	{ DMPS3_W,   0x53fa8350, 0x000000e2 },	/* PAD KEY_ROW0 */
++	{ DMPS3_W,   0x53fa8028, 0x00000001 },	/* MUX KEY_ROW0 */
++	{ DMPS3_SET, 0x53f90000, 0x00000080 },	/* GPIO4_DR set 7 */
++	{ DMPS3_CLR, 0x53f90004, 0x00000080 },	/* GPIO4_GDIR clear 7 */
++	{ DMPS3_W,   0x53fa84a8, 0x000000e2 },	/* PAD EIM_A24 */
++	{ DMPS3_W,   0x53fa815c, 0x00000001 },	/* MUX EIM_A24 */
++	{ DMPS3_CLR, 0x53fdc004, 0x00000010 },	/* GPIO5_GDIR clear 4 */
++	{ DMPS3_W,   0x53fa8478, 0x000000c2 },	/* PAD EIM_D22 */
++	{ DMPS3_W,   0x53fa8130, 0x00000004 },	/* MUX EIM_D22 */
++	{ DMPS3_W,   0x53fa8840, 0x00000001 },	/* INPUT_SELECT  */
++	{ DMPS3_W,   0x53fa85ac, 0x00000002 },	/* PAD NANDF_RB0 */
++	{ DMPS3_W,   0x53fa8234, 0x00000001 },	/* MUX NANDF_RB0 */
++	{ DMPS3_CLR, 0x53fe0004, 0x00000400 },	/* GPIO6_GDIR clear 10 */
++	{ DMPS3_W,   0x53fa83ec, 0x000000e2 },	/* PAD CSI0_PIXCLK */
++	{ DMPS3_W,   0x53fa80c0, 0x00000001 },	/* MUX CSI0_PIXCLK */
++	{ DMPS3_CLR, 0x53fdc000, 0x00040000 },	/* GPIO5_DR clear 18 */
++	{ DMPS3_SET, 0x53fdc004, 0x00040000 },	/* GPIO5_GDIR set 18 */
++	{ DMPS3_W,   0x53fa83f0, 0x000000e2 },	/* PAD CSI0_MCLK */
++	{ DMPS3_W,   0x53fa80c4, 0x00000001 },	/* MUX CSI0_MCLK */
++	{ DMPS3_SET, 0x53fdc000, 0x00080000 },	/* GPIO5_DR set 19 */
++	{ DMPS3_SET, 0x53fdc004, 0x00080000 },	/* GPIO5_GDIR set 19 */
++	{ DMPS3_W,   0x53fa8414, 0x000000e2 },	/* PAD CSI0_DAT10 */
++	{ DMPS3_W,   0x53fa80e8, 0x00000002 },	/* MUX CSI0_DAT10 */
++	{ DMPS3_W,   0x53fa841c, 0x000000c2 },	/* PAD CSI0_DAT12 */
++	{ DMPS3_W,   0x53fa80f0, 0x00000002 },	/* MUX CSI0_DAT12 */
++	{ DMPS3_W,   0x53fa846c, 0x000000e2 },	/* PAD EIM_D19 */
++	{ DMPS3_W,   0x53fa8124, 0x00000006 },	/* MUX EIM_D19 */
++	{ DMPS3_W,   0x53fa83a8, 0x000000c2 },	/* PAD DISP0_DAT7 */
++	{ DMPS3_W,   0x53fa807c, 0x00000001 },	/* MUX DISP0_DAT7 */
++	{ DMPS3_CLR, 0x53f90000, 0x10000000 },	/* GPIO4_DR clear 28 */
++	{ DMPS3_SET, 0x53f90004, 0x10000000 },	/* GPIO4_GDIR set 28 */
++	{ DMPS3_W,   0x53fa83a0, 0x000000c2 },	/* PAD DISP0_DAT5 */
++	{ DMPS3_W,   0x53fa8074, 0x00000001 },	/* MUX DISP0_DAT5 */
++	{ DMPS3_CLR, 0x53f90000, 0x04000000 },	/* GPIO4_DR clear 26 */
++	{ DMPS3_SET, 0x53f90004, 0x04000000 },	/* GPIO4_GDIR set 26 */
++	{ DMPS3_W,   0x53fa83ac, 0x000000e2 },	/* PAD DISP0_DAT8 */
++	{ DMPS3_W,   0x53fa8080, 0x00000002 },	/* MUX DISP0_DAT8 */
++	{ DMPS3_W,   0x53fa8424, 0x000000ea },	/* PAD CSI0_DAT14 */
++	{ DMPS3_W,   0x53fa80f8, 0x00000001 },	/* MUX CSI0_DAT14 */
++	{ DMPS3_SET, 0x53fe0000, 0x00000001 },	/* GPIO6_DR set 0 */
++	{ DMPS3_SET, 0x53fe0004, 0x00000001 },	/* GPIO6_GDIR set 0 */
++	{ DMPS3_W,   0x53fa83b0, 0x000000e2 },	/* PAD DISP0_DAT9 */
++	{ DMPS3_W,   0x53fa8084, 0x00000001 },	/* MUX DISP0_DAT9 */
++	{ DMPS3_SET, 0x53f90000, 0x40000000 },	/* GPIO4_DR set 30 */
++	{ DMPS3_SET, 0x53f90004, 0x40000000 },	/* GPIO4_GDIR set 30 */
++	{ DMPS3_W,   0x53fa83bc, 0x000000e2 },	/* PAD DISP0_DAT12 */
++	{ DMPS3_W,   0x53fa8090, 0x00000001 },	/* MUX DISP0_DAT12 */
++	{ DMPS3_SET, 0x53fdc000, 0x00000040 },	/* GPIO5_DR set 6 */
++	{ DMPS3_SET, 0x53fdc004, 0x00000040 },	/* GPIO5_GDIR set 6 */
++	{ DMPS3_W,   0x53fa83c0, 0x000000e2 },	/* PAD DISP0_DAT13 */
++	{ DMPS3_W,   0x53fa8094, 0x00000001 },	/* MUX DISP0_DAT13 */
++	{ DMPS3_SET, 0x53fdc000, 0x00000080 },	/* GPIO5_DR set 7 */
++	{ DMPS3_SET, 0x53fdc004, 0x00000080 },	/* GPIO5_GDIR set 7 */
++	{ DMPS3_W,   0x53fa83c4, 0x000000e2 },	/* PAD DISP0_DAT14 */
++	{ DMPS3_W,   0x53fa8098, 0x00000001 },	/* MUX DISP0_DAT14 */
++	{ DMPS3_SET, 0x53fdc000, 0x00000100 },	/* GPIO5_DR set 8 */
++	{ DMPS3_SET, 0x53fdc004, 0x00000100 },	/* GPIO5_GDIR set 8 */
++	{ DMPS3_W,   0x53fa83c8, 0x000000e2 },	/* PAD DISP0_DAT15 */
++	{ DMPS3_W,   0x53fa809c, 0x00000001 },	/* MUX DISP0_DAT15 */
++	{ DMPS3_SET, 0x53fdc000, 0x00000200 },	/* GPIO5_DR set 9 */
++	{ DMPS3_SET, 0x53fdc004, 0x00000200 },	/* GPIO5_GDIR set 9 */
++	{ DMPS3_W,   0x53fa83a4, 0x000000c2 },	/* PAD DISP0_DAT6 */
++	{ DMPS3_W,   0x53fa8078, 0x00000002 },	/* MUX DISP0_DAT6 */
++	{ DMPS3_W,   0x53fa8494, 0x000000e2 },	/* PAD EIM_D28 */
++	{ DMPS3_W,   0x53fa814c, 0x00000004 },	/* MUX EIM_D28 */
++	{ DMPS3_W,   0x53fa885c, 0x00000001 },	/* INPUT_SELECT  */
++	{ DMPS3_W,   0x53fa8474, 0x000000e2 },	/* PAD EIM_D21 */
++	{ DMPS3_W,   0x53fa812c, 0x00000004 },	/* MUX EIM_D21 */
++	{ DMPS3_W,   0x53fa883c, 0x00000001 },	/* INPUT_SELECT  */
++	{ DMPS3_W,   0x53fa8320, 0x00000012 },	/* MUX GPIO_3 */
++	{ DMPS3_W,   0x53fa8824, 0x00000001 },	/* INPUT_SELECT  */
++	{ DMPS3_W,   0x53fa86b0, 0x000000ec },	/* PAD GPIO_3 */
++	{ DMPS3_W,   0x53fa8324, 0x00000012 },	/* MUX GPIO_6 */
++	{ DMPS3_W,   0x53fa8828, 0x00000001 },	/* INPUT_SELECT  */
++	{ DMPS3_W,   0x53fa86b4, 0x000000ec },	/* PAD GPIO_6 */
++	{ DMPS3_W,   0x53fa8364, 0x00000002 },	/* PAD KEY_COL3 */
++	{ DMPS3_W,   0x53fa803c, 0x00000004 },	/* MUX KEY_COL3 */
++	{ DMPS3_W,   0x53fa8368, 0x00000002 },	/* PAD KEY_ROW3 */
++	{ DMPS3_W,   0x53fa8040, 0x00000004 },	/* MUX KEY_ROW3 */
++	{ DMPS3_W,   0x53fa8248, 0x00000000 },	/* MUX FEC_MDIO */
++	{ DMPS3_W,   0x53fa85c4, 0x000001ec },	/* PAD FEC_MDIO */
++	{ DMPS3_W,   0x53fa8804, 0x00000001 },	/* INPUT_SELECT  */
++	{ DMPS3_W,   0x53fa826c, 0x00000000 },	/* MUX FEC_MDC */
++	{ DMPS3_W,   0x53fa85e8, 0x000000e4 },	/* PAD FEC_MDC */
++	{ DMPS3_W,   0x53fa83cc, 0x000000e2 },	/* PAD DISP0_DAT16 */
++	{ DMPS3_W,   0x53fa80a0, 0x00000001 },	/* MUX DISP0_DAT16 */
++	{ DMPS3_SET, 0x53fdc004, 0x00000400 },	/* GPIO5_GDIR set 10 */
++	{ DMPS3_W,   0x53fa83d0, 0x000000e2 },	/* PAD DISP0_DAT17 */
++	{ DMPS3_W,   0x53fa80a4, 0x00000001 },	/* MUX DISP0_DAT17 */
++	{ DMPS3_SET, 0x53fdc004, 0x00000800 },	/* GPIO5_GDIR set 11 */
++	{ DMPS3_W,   0x53fa83d4, 0x000000e2 },	/* PAD DISP0_DAT18 */
++	{ DMPS3_W,   0x53fa80a8, 0x00000001 },	/* MUX DISP0_DAT18 */
++	{ DMPS3_SET, 0x53fdc004, 0x00001000 },	/* GPIO5_GDIR set 12 */
++	{ DMPS3_W,   0x53fa85bc, 0x00000002 },	/* PAD NANDF_CS3 */
++	{ DMPS3_W,   0x53fa8244, 0x00000001 },	/* MUX NANDF_CS3 */
++	{ DMPS3_CLR, 0x53fe0004, 0x00010000 },	/* GPIO6_GDIR clear 16 */
++	{ DMPS3_W,   0x53fa85b8, 0x00000002 },	/* PAD NANDF_CS2 */
++	{ DMPS3_W,   0x53fa8240, 0x00000001 },	/* MUX NANDF_CS2 */
++	{ DMPS3_CLR, 0x53fe0004, 0x00008000 },	/* GPIO6_GDIR clear 15 */
++	{ DMPS3_W,   0x53fa85b4, 0x00000002 },	/* PAD NANDF_CS1 */
++	{ DMPS3_W,   0x53fa823c, 0x00000001 },	/* MUX NANDF_CS1 */
++	{ DMPS3_CLR, 0x53fe0004, 0x00004000 },	/* GPIO6_GDIR clear 14 */
++	{ DMPS3_W,   0x53fa85b0, 0x00000002 },	/* PAD NANDF_CS0 */
++	{ DMPS3_W,   0x53fa8238, 0x00000001 },	/* MUX NANDF_CS0 */
++	{ DMPS3_CLR, 0x53fe0004, 0x00000800 },	/* GPIO6_GDIR clear 11 */
++	{ DMPS3_W,   0x53fa85a8, 0x00000002 },	/* PAD NANDF_WP_B */
++	{ DMPS3_W,   0x53fa8230, 0x00000001 },	/* MUX NANDF_WP_B */
++	{ DMPS3_CLR, 0x53fe0004, 0x00000200 },	/* GPIO6_GDIR clear 9 */
++	{ DMPS3_W,   0x53fa85a0, 0x00000002 },	/* PAD NANDF_CLE */
++	{ DMPS3_W,   0x53fa8228, 0x00000001 },	/* MUX NANDF_CLE */
++	{ DMPS3_CLR, 0x53fe0004, 0x00000080 },	/* GPIO6_GDIR clear 7 */
++	{ DMPS3_W,   0x53fa85a4, 0x00000002 },	/* PAD NANDF_ALE */
++	{ DMPS3_W,   0x53fa822c, 0x00000001 },	/* MUX NANDF_ALE */
++	{ DMPS3_CLR, 0x53fe0004, 0x00000100 },	/* GPIO6_GDIR clear 8 */
++	{ DMPS3_W,   0x53fa8530, 0x00000002 },	/* PAD NANDF_RE_B */
++	{ DMPS3_W,   0x53fa81e0, 0x00000001 },	/* MUX NANDF_RE_B */
++	{ DMPS3_CLR, 0x53fe0004, 0x00002000 },	/* GPIO6_GDIR clear 13 */
++	{ DMPS3_W,   0x53fa852c, 0x00000002 },	/* PAD NANDF_WE_B */
++	{ DMPS3_W,   0x53fa81dc, 0x00000001 },	/* MUX NANDF_WE_B */
++	{ DMPS3_CLR, 0x53fe0004, 0x00001000 },	/* GPIO6_GDIR clear 12 */
++	{ DMPS3_W,   0x53fa85f4, 0x00000002 },	/* PAD PATA_DMACK */
++	{ DMPS3_W,   0x53fa8274, 0x00000001 },	/* MUX PATA_DMACK */
++	{ DMPS3_CLR, 0x53fe0004, 0x00040000 },	/* GPIO6_GDIR clear 18 */
++	{ DMPS3_W,   0x53fa8468, 0x00000002 },	/* PAD EIM_D18 */
++	{ DMPS3_W,   0x53fa8120, 0x00000001 },	/* MUX EIM_D18 */
++	{ DMPS3_CLR, 0x53f8c004, 0x00040000 },	/* GPIO3_GDIR clear 18 */
++	{ DMPS3_W,   0x53fa83f8, 0x00000002 },	/* PAD CSI0_VSYNC */
++	{ DMPS3_W,   0x53fa80cc, 0x00000011 },	/* MUX CSI0_VSYNC */
++	{ DMPS3_CLR, 0x53fdc004, 0x00200000 },	/* GPIO5_GDIR clear 21 */
++	{ DMPS3_W,   0x53fa842c, 0x00000002 },	/* PAD CSI0_DAT16 */
++	{ DMPS3_W,   0x53fa8100, 0x00000011 },	/* MUX CSI0_DAT16 */
++	{ DMPS3_CLR, 0x53fe0004, 0x00000004 },	/* GPIO6_GDIR clear 2 */
++	{ DMPS3_W,   0x53fa83f4, 0x00000002 },	/* PAD CSI0_DATA_EN */
++	{ DMPS3_W,   0x53fa80c8, 0x00000001 },	/* MUX CSI0_DATA_EN */
++	{ DMPS3_CLR, 0x53fdc004, 0x00100000 },	/* GPIO5_GDIR clear 20 */
++	{ DMPS3_W,   0x53fa8434, 0x00000002 },	/* PAD CSI0_DAT18 */
++	{ DMPS3_W,   0x53fa8108, 0x00000011 },	/* MUX CSI0_DAT18 */
++	{ DMPS3_CLR, 0x53fe0004, 0x00000010 },	/* GPIO6_GDIR clear 4 */
++	{ DMPS3_W,   0x53fa8438, 0x00000002 },	/* PAD CSI0_DAT19 */
++	{ DMPS3_W,   0x53fa810c, 0x00000011 },	/* MUX CSI0_DAT19 */
++	{ DMPS3_CLR, 0x53fe0004, 0x00000020 },	/* GPIO6_GDIR clear 5 */
++	{ DMPS3_W,   0x53fa8874, 0x00000001 },	/* INPUT_SELECT  */
++	{ DMPS3_W,   0x53fa8470, 0x00000002 },	/* PAD EIM_D20 */
++	{ DMPS3_W,   0x53fa8128, 0x00000016 },	/* MUX EIM_D20 */
++	{ DMPS3_W,   0x53fa8390, 0x00000002 },	/* PAD DISP0_DAT1 */
++	{ DMPS3_W,   0x53fa8064, 0x00000011 },	/* MUX DISP0_DAT1 */
++	{ DMPS3_CLR, 0x53f90004, 0x00400000 },	/* GPIO4_GDIR clear 22 */
++	{ DMPS3_W,   0x53fa8878, 0x00000001 },	/* INPUT_SELECT  */
++	{ DMPS3_W,   0x53fa8418, 0x00000002 },	/* PAD CSI0_DAT11 */
++	{ DMPS3_W,   0x53fa80ec, 0x00000012 },	/* MUX CSI0_DAT11 */
++	{ DMPS3_W,   0x53fa8890, 0x00000003 },	/* INPUT_SELECT  */
++	{ DMPS3_W,   0x53fa8420, 0x00000002 },	/* PAD CSI0_DAT13 */
++	{ DMPS3_W,   0x53fa80f4, 0x00000012 },	/* MUX CSI0_DAT13 */
++	{ DMPS3_W,   0x53fa838c, 0x00000002 },	/* PAD DISP0_DAT0 */
++	{ DMPS3_W,   0x53fa8060, 0x00000011 },	/* MUX DISP0_DAT0 */
++	{ DMPS3_CLR, 0x53f90004, 0x00200000 },	/* GPIO4_GDIR clear 21 */
++	{ DMPS3_W,   0x53fa8898, 0x00000003 },	/* INPUT_SELECT  */
++	{ DMPS3_W,   0x53fa8428, 0x00000002 },	/* PAD CSI0_DAT15 */
++	{ DMPS3_W,   0x53fa80fc, 0x00000012 },	/* MUX CSI0_DAT15 */
++	{ DMPS3_W,   0x53fa8784, 0x00000001 },	/* INPUT_SELECT  */
++	{ DMPS3_W,   0x53fa8428, 0x000000c2 },	/* PAD CSI0_DAT15 */
++	{ DMPS3_W,   0x53fa8130, 0x00000004 },	/* MUX EIM_D22 */
++	{ DMPS3_W,   0x53fa840c, 0x000000f2 },	/* PAD CSI0_DAT8 */
++	{ DMPS3_W,   0x53fa80e0, 0x00000005 },	/* MUX CSI0_DAT8 */
++	{ DMPS3_W,   0x53fa8410, 0x000000f2 },	/* PAD CSI0_DAT9 */
++	{ DMPS3_W,   0x53fa80e4, 0x00000005 },	/* MUX CSI0_DAT9 */
++	{ DMPS3_W,   0x53fa8698, 0x000000e2 },	/* PAD SD2_DATA1 */
++	{ DMPS3_W,   0x53fa830c, 0x00000001 },	/* MUX SD2_DATA1 */
++	{ DMPS3_CLR, 0x53f84004, 0x00004000 },	/* GPIO1_GDIR clear 14 */
++	{ DMPS3_W,   0x53fa84f8, 0x000000e2 },	/* PAD EIM_DA3 */
++	{ DMPS3_W,   0x53fa81a8, 0x00000001 },	/* MUX EIM_DA3 */
++	{ DMPS3_CLR, 0x53f8c004, 0x00000008 },	/* GPIO3_GDIR clear 3 */
++	{ DMPS3_SET, 0x53f8c000, 0x80000000 },	/* GPIO3_DR set 31 */
++};
+diff --git a/board/crestron/dmps3/imximage.cfg b/board/crestron/dmps3/imximage.cfg
+new file mode 100644
+index 00000000..8d2785f4
+--- /dev/null
++++ b/board/crestron/dmps3/imximage.cfg
+@@ -0,0 +1,69 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * DDR setup of the stock DMPS3-4K-100-C (DDR3, two chip selects of
++ * 512 MiB: CSD0 at 0x70000000, CSD1 at 0xb0000000, 1 GiB in total).
++ *
++ * Made by dcd2imximage.py (tsx-xx50-linux) from the DCD of the stock
++ * EBOOT (MFSEboot_1.44.00.cos, IVT at 0x400, DCD of 416 bytes at 0x42c):
++ * the same writes in the same order. The ESDSCR comments are edited by
++ * hand: the tool decodes them as LPDDR2 MRW, this board uses DDR3 MRS.
++ *
++ * The set is the DDR3 set of board/nxp/mx53loco (i.MX53 QSB) with these
++ * differences: MR0 0x0920 (mx53loco 0x0520), ESDCTL written once with both
++ * chip selects on, other timing, delay and ODT values.
++ */
++
++IMAGE_VERSION 2
++BOOT_FROM sd
++
++DATA 4 0x53fa8554 0x00300020	/* IOMUXC_SW_PAD_CTL_PAD_DRAM_DQM3 */
++DATA 4 0x53fa8558 0x00300040	/* IOMUXC_SW_PAD_CTL_PAD_DRAM_SDQS3 */
++DATA 4 0x53fa8560 0x00300020	/* IOMUXC_SW_PAD_CTL_PAD_DRAM_DQM2 */
++DATA 4 0x53fa8564 0x00300040	/* IOMUXC_SW_PAD_CTL_PAD_DRAM_SDODT1 */
++DATA 4 0x53fa8568 0x00300040	/* IOMUXC_SW_PAD_CTL_PAD_DRAM_SDQS2 */
++DATA 4 0x53fa8570 0x00300220	/* IOMUXC_SW_PAD_CTL_PAD_DRAM_SDCLK_1 */
++DATA 4 0x53fa8574 0x00300020	/* IOMUXC_SW_PAD_CTL_PAD_DRAM_CAS */
++DATA 4 0x53fa8578 0x00300220	/* IOMUXC_SW_PAD_CTL_PAD_DRAM_SDCLK_0 */
++DATA 4 0x53fa857c 0x00300040	/* IOMUXC_SW_PAD_CTL_PAD_DRAM_SDQS0 */
++DATA 4 0x53fa8580 0x00300040	/* IOMUXC_SW_PAD_CTL_PAD_DRAM_SDODT0 */
++DATA 4 0x53fa8584 0x00300020	/* IOMUXC_SW_PAD_CTL_PAD_DRAM_DQM0 */
++DATA 4 0x53fa8588 0x00300020	/* IOMUXC_SW_PAD_CTL_PAD_DRAM_RAS */
++DATA 4 0x53fa8590 0x00300040	/* IOMUXC_SW_PAD_CTL_PAD_DRAM_SDQS1 */
++DATA 4 0x53fa8594 0x00300020	/* IOMUXC_SW_PAD_CTL_PAD_DRAM_DQM1 */
++DATA 4 0x53fa86f0 0x00300000	/* IOMUXC_SW_PAD_CTL_GRP_ADDDS */
++DATA 4 0x53fa86f4 0x00000000	/* IOMUXC_SW_PAD_CTL_GRP_DDRMODE_CTL */
++DATA 4 0x53fa86fc 0x00000000	/* IOMUXC_SW_PAD_CTL_GRP_DDRPKE */
++DATA 4 0x53fa8714 0x00000000	/* IOMUXC_SW_PAD_CTL_GRP_DDRMODE */
++DATA 4 0x53fa8718 0x00300000	/* IOMUXC_SW_PAD_CTL_GRP_B0DS */
++DATA 4 0x53fa871c 0x00300000	/* IOMUXC_SW_PAD_CTL_GRP_B1DS */
++DATA 4 0x53fa8720 0x00300000	/* IOMUXC_SW_PAD_CTL_GRP_CTLDS */
++DATA 4 0x53fa8724 0x04000000	/* IOMUXC_SW_PAD_CTL_GRP_DDR_TYPE */
++DATA 4 0x53fa8728 0x00300000	/* IOMUXC_SW_PAD_CTL_GRP_B2DS */
++DATA 4 0x53fa872c 0x00300000	/* IOMUXC_SW_PAD_CTL_GRP_B3DS */
++DATA 4 0x63fd9088 0x32383535	/* ESDCTL_RDDLCTL */
++DATA 4 0x63fd9090 0x4d444c44	/* ESDCTL_WRDLCTL */
++DATA 4 0x63fd907c 0x01370138	/* ESDCTL_DGCTRL0 */
++DATA 4 0x63fd9080 0x013b013c	/* ESDCTL_DGCTRL1 */
++DATA 4 0x63fd9018 0x00011740	/* ESDCTL_ESDMISC */
++DATA 4 0x63fd9000 0xc3190000	/* ESDCTL_ESDCTL */
++DATA 4 0x63fd900c 0x9f5152e3	/* ESDCTL_ESDCFG0 */
++DATA 4 0x63fd9010 0xb68e8a63	/* ESDCTL_ESDCFG1 */
++DATA 4 0x63fd9014 0x01ff00db	/* ESDCTL_ESDCFG2 */
++DATA 4 0x63fd902c 0x000026d2	/* ESDCTL_ESDRWD */
++DATA 4 0x63fd9030 0x009f0e21	/* ESDCTL_ESDOR */
++DATA 4 0x63fd9008 0x12273030	/* ESDCTL_ESDOTC */
++DATA 4 0x63fd9004 0x0002002d	/* ESDCTL_ESDPDC */
++DATA 4 0x63fd901c 0x00008032	/* ESDCTL_ESDSCR: MRS MR2 = 0x0000, CS0 */
++DATA 4 0x63fd901c 0x00008033	/* ESDCTL_ESDSCR: MRS MR3 = 0x0000, CS0 */
++DATA 4 0x63fd901c 0x00028031	/* ESDCTL_ESDSCR: MRS MR1 = 0x0002, CS0 */
++DATA 4 0x63fd901c 0x092080b0	/* ESDCTL_ESDSCR: MRS MR0 = 0x0920, CS0 */
++DATA 4 0x63fd901c 0x04008040	/* ESDCTL_ESDSCR: ZQ calibration (ZQCL), CS0 */
++DATA 4 0x63fd901c 0x0000803a	/* ESDCTL_ESDSCR: MRS MR2 = 0x0000, CS1 */
++DATA 4 0x63fd901c 0x0000803b	/* ESDCTL_ESDSCR: MRS MR3 = 0x0000, CS1 */
++DATA 4 0x63fd901c 0x00028039	/* ESDCTL_ESDSCR: MRS MR1 = 0x0002, CS1 */
++DATA 4 0x63fd901c 0x09208138	/* ESDCTL_ESDSCR: MRS MR0 = 0x0920, CS1 */
++DATA 4 0x63fd901c 0x04008048	/* ESDCTL_ESDSCR: ZQ calibration (ZQCL), CS1 */
++DATA 4 0x63fd9020 0x00001800	/* ESDCTL_ESDREF */
++DATA 4 0x63fd9040 0x04b8b403	/* ESDCTL_ZQHWCTRL */
++DATA 4 0x63fd9058 0x00022227	/* ESDCTL_ODTCTRL */
++DATA 4 0x63fd901c 0x00000000	/* ESDCTL_ESDSCR: end of the configuration request */
+diff --git a/configs/crestron_dmps3_defconfig b/configs/crestron_dmps3_defconfig
+new file mode 100644
+index 00000000..f26e42d1
+--- /dev/null
++++ b/configs/crestron_dmps3_defconfig
+@@ -0,0 +1,55 @@
++CONFIG_ARM=y
++CONFIG_ARCH_MX5=y
++CONFIG_TEXT_BASE=0x77800000
++CONFIG_SYS_MALLOC_LEN=0xa00000
++CONFIG_SYS_MALLOC_F_LEN=0x8000
++CONFIG_NR_DRAM_BANKS=2
++CONFIG_TARGET_CRESTRON_DMPS3=y
++CONFIG_DEFAULT_DEVICE_TREE="imx53-crestron-dmps3"
++CONFIG_SYS_LOAD_ADDR=0x70800000
++CONFIG_CMD_BMODE=y
++CONFIG_HAS_BOARD_SIZE_LIMIT=y
++CONFIG_BOARD_SIZE_LIMIT=524288
++# CONFIG_EFI_LOADER is not set
++CONFIG_BOOTDELAY=-2
++CONFIG_USE_BOOTCOMMAND=y
++CONFIG_BOOTCOMMAND="run c3_boot"
++CONFIG_SYS_PBSIZE=532
++CONFIG_VERSION_VARIABLE=y
++CONFIG_HUSH_PARSER=y
++CONFIG_CONSOLE_RECORD=y
++CONFIG_CONSOLE_RECORD_OUT_SIZE=0x40000
++CONFIG_CMD_BOOTZ=y
++CONFIG_CMD_GPIO=y
++CONFIG_CMD_I2C=y
++CONFIG_CMD_MMC=y
++CONFIG_CMD_FAT=y
++CONFIG_CMD_FS_GENERIC=y
++CONFIG_CMD_DHCP=y
++CONFIG_CMD_MII=y
++CONFIG_CMD_MDIO=y
++CONFIG_CMD_PING=y
++CONFIG_OF_CONTROL=y
++CONFIG_ENV_IS_NOWHERE=y
++CONFIG_ENV_SOURCE_FILE="dmps3"
++CONFIG_NET_RANDOM_ETHADDR=y
++CONFIG_CONSOLE_MUX=y
++CONFIG_NET_RETRY_COUNT=1
++CONFIG_SYS_I2C_MXC=y
++CONFIG_FSL_ESDHC_IMX=y
++CONFIG_FEC_MXC=y
++CONFIG_MII=y
++CONFIG_PHYLIB=y
++CONFIG_PHY_FIXED=y
++CONFIG_PHY_SMSC=y
++CONFIG_PHY_MICREL=y
++CONFIG_PHY_REALTEK=y
++CONFIG_PHY_ANEG_TIMEOUT=3000
++CONFIG_PINCTRL=y
++CONFIG_PINCTRL_IMX5=y
++CONFIG_MXC_UART=y
++CONFIG_SYSRESET=y
++CONFIG_SYSRESET_WATCHDOG=y
++CONFIG_WDT=y
++# CONFIG_WATCHDOG_AUTOSTART is not set
++CONFIG_IMX_WATCHDOG=y
+diff --git a/include/configs/crestron_dmps3.h b/include/configs/crestron_dmps3.h
+new file mode 100644
+index 00000000..0e0be24b
+--- /dev/null
++++ b/include/configs/crestron_dmps3.h
+@@ -0,0 +1,27 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Crestron DMPS3 (i.MX53). Based on include/configs/mx53loco.h.
++ */
++
++#ifndef __CRESTRON_DMPS3_H
++#define __CRESTRON_DMPS3_H
++
++#include <asm/arch/imx-regs.h>
++
++#define CFG_MXC_UART_BASE		UART1_BASE
++
++/* MMC: the boot card, found at run time */
++#define CFG_SYS_FSL_ESDHC_ADDR		0
++
++/* Two chip selects of 512 MiB (arch/arm/mach-imx/mx5/mx53_dram.c) */
++#define PHYS_SDRAM_1			CSD0_BASE_ADDR
++#define PHYS_SDRAM_1_SIZE		(gd->bd->bi_dram[0].size)
++#define PHYS_SDRAM_2			CSD1_BASE_ADDR
++#define PHYS_SDRAM_2_SIZE		(gd->bd->bi_dram[1].size)
++#define PHYS_SDRAM_SIZE			(gd->ram_size)
++
++#define CFG_SYS_SDRAM_BASE		(PHYS_SDRAM_1)
++#define CFG_SYS_INIT_RAM_ADDR		(IRAM_BASE_ADDR)
++#define CFG_SYS_INIT_RAM_SIZE		(IRAM_SIZE)
++
++#endif

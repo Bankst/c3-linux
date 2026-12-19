@@ -1,0 +1,9 @@
+# The U-Boot base of the card image: a commit of github.com/tsx-mainline/u-boot
+# (the i.MX53 fork of the Crestron xx50 panels). uboot/patches/ goes on top.
+# The tag keeps the commit in the fork when its branch moves on. The
+# build fetches commit=.
+url=https://github.com/tsx-mainline/u-boot
+branch=tsx-xx50
+base=v2026.10
+commit=5cc0ca6988cfc770719fc719730fdea313c57c72
+tag=c3-base-1
