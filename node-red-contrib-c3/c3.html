@@ -1,0 +1,539 @@
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<script type="text/javascript">
+    (function () {
+        const COLOR = "#7dd3fc";
+        const MCU = { value: "in" };
+        RED.nodes.registerType("c3-join-in", {
+            category: "Crestron raw",
+            color: COLOR,
+            defaults: {
+                name: { value: "" },
+                mcu: { value: "" }, pipe: { value: "" }, cid: { value: "" }, kind: { value: "" },
+                join: { value: "" }, initial: { value: true }
+            },
+            inputs: 0,
+            outputs: 1,
+            icon: "font-awesome/fa-sign-in",
+            label: function () {
+                return this.name || ["join in", this.mcu, this.pipe, this.cid, this.kind, this.join].filter(Boolean).join(" ");
+            },
+            paletteLabel: "join in"
+        });
+        RED.nodes.registerType("c3-join-log", {
+            category: "Crestron raw",
+            color: COLOR,
+            defaults: {
+                name: { value: "" },
+                rows: { value: 100, validate: RED.validators.number() },
+                interval: { value: 1000, validate: RED.validators.number() }
+            },
+            inputs: 1,
+            outputs: 1,
+            icon: "font-awesome/fa-list",
+            label: function () { return this.name || "join log"; },
+            paletteLabel: "join log"
+        });
+        RED.nodes.registerType("c3-signal", {
+            category: "Crestron",
+            color: COLOR,
+            defaults: {
+                name: { value: "" },
+                signal: { value: "" }
+            },
+            inputs: 1,
+            outputs: 1,
+            icon: "font-awesome/fa-exchange",
+            label: function () { return this.name || this.signal || "signal"; },
+            paletteLabel: "signal",
+            oneditprepare: function () {
+                // The picker: the names from c3hwd, and a line with the
+                // type, unit, range or values and the note of the signal.
+                const input = $("#node-input-signal");
+                const info = $("#c3-signal-info");
+                let list = [];
+                const describe = () => {
+                    const v = input.val().trim();
+                    if (!v) { info.text(list.length ? `${list.length} signals. Type to search, or use * for a pattern (panel.button.*).` : ""); return; }
+                    if (v.includes("*")) {
+                        const re = new RegExp("^" + v.split("*").map((x) => x.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$");
+                        info.text(`pattern: ${list.filter((x) => re.test(x.name)).length} signals`);
+                        return;
+                    }
+                    const m = list.find((x) => x.name === v);
+                    if (!m) { info.text(list.length ? "not a signal of this unit" : ""); return; }
+                    const parts = [m.type];
+                    if (m.unit) parts.push(m.unit);
+                    if (m.values) parts.push("values: " + m.values.join(", "));
+                    if (m.min !== undefined || m.max !== undefined) parts.push(`range ${m.min ?? ""}..${m.max ?? ""}`);
+                    parts.push(m.settable ? (m.readable ? "read and set" : "set only") : "read only");
+                    if (m.confidence && m.confidence !== "live") parts.push("confidence: " + m.confidence);
+                    if (m.note) parts.push(m.note);
+                    info.text(parts.join(" | "));
+                };
+                input.on("input change", describe);
+                $.getJSON("c3/names?all=1").done((names) => {
+                    list = names;
+                    const dl = $("#c3-signal-names").empty();
+                    for (const x of names) $("<option>").attr("value", x.name).text(`${x.type}${x.unit ? " " + x.unit : ""}`).appendTo(dl);
+                    describe();
+                }).fail(() => info.text("c3hwd does not answer: no list of names"));
+            }
+        });
+        RED.nodes.registerType("c3-signals", {
+            category: "Crestron",
+            color: COLOR,
+            defaults: {
+                name: { value: "" },
+                interval: { value: 1000, validate: RED.validators.number() }
+            },
+            inputs: 1,
+            outputs: 1,
+            icon: "font-awesome/fa-table",
+            label: function () { return this.name || "all signals"; },
+            paletteLabel: "all signals"
+        });
+        RED.nodes.registerType("c3-com", {
+            category: "Crestron",
+            color: COLOR,
+            defaults: {
+                name: { value: "" },
+                port: { value: 1 }, baud: { value: 9600 }, parity: { value: "none" }, dataBits: { value: 8 }, stopBits: { value: 1 },
+                handshake: { value: "none" }, pace: { value: 0 }
+            },
+            inputs: 1,
+            outputs: 1,
+            icon: "serial.svg",
+            label: function () { return this.name || "COM " + (this.port || 1) + " " + this.baud; },
+            paletteLabel: "COM"
+        });
+        RED.nodes.registerType("c3-ir-out", {
+            category: "Crestron",
+            color: COLOR,
+            defaults: { name: { value: "" }, minRepeat: { value: 1 }, port: { value: 1 } },
+            inputs: 1,
+            outputs: 0,
+            icon: "font-awesome/fa-rss",
+            align: "right",
+            label: function () { return this.name || "IR out"; },
+            paletteLabel: "IR out"
+        });
+        RED.nodes.registerType("c3-cec", {
+            category: "Crestron",
+            color: COLOR,
+            defaults: { name: { value: "" }, port: { value: "hdmi-out" } },
+            inputs: 1,
+            outputs: 1,
+            icon: "font-awesome/fa-exchange",
+            label: function () { return this.name || "CEC " + this.port; },
+            paletteLabel: "CEC"
+        });
+        RED.nodes.registerType("c3-preset", {
+            category: "Crestron",
+            color: COLOR,
+            defaults: { name: { value: "" }, output: { value: "analog" } },
+            inputs: 1,
+            outputs: 1,
+            icon: "font-awesome/fa-sliders",
+            label: function () { return this.name || "preset " + this.output; },
+            paletteLabel: "audio preset"
+        });
+        RED.nodes.registerType("c3-hid", {
+            category: "Crestron",
+            color: COLOR,
+            defaults: { name: { value: "" }, mode: { value: "lines" }, device: { value: "" } },
+            inputs: 0,
+            outputs: 1,
+            icon: "font-awesome/fa-keyboard-o",
+            label: function () { return this.name || "USB HID " + this.mode; },
+            paletteLabel: "USB HID"
+        });
+        RED.nodes.registerType("c3-edid", {
+            category: "Crestron",
+            color: COLOR,
+            defaults: { name: { value: "" }, input: { value: 5 } },
+            inputs: 1,
+            outputs: 1,
+            icon: "font-awesome/fa-television",
+            label: function () { return this.name || "EDID input " + this.input; },
+            paletteLabel: "input EDID"
+        });
+        RED.nodes.registerType("c3-system", {
+            category: "Crestron",
+            color: COLOR,
+            defaults: { name: { value: "" }, interval: { value: 10 } },
+            inputs: 1,
+            outputs: 1,
+            icon: "font-awesome/fa-info-circle",
+            label: function () { return this.name || "system"; },
+            paletteLabel: "system"
+        });
+        RED.nodes.registerType("c3-relay", {
+            category: "Crestron",
+            color: COLOR,
+            defaults: { name: { value: "" }, relay: { value: 1 } },
+            inputs: 1,
+            outputs: 1,
+            icon: "font-awesome/fa-toggle-on",
+            label: function () { return this.name || "relay " + this.relay; },
+            paletteLabel: "relay"
+        });
+        RED.nodes.registerType("c3-versiport", {
+            category: "Crestron",
+            color: COLOR,
+            defaults: { name: { value: "" }, port: { value: 1 }, mode: { value: "din" }, pullup: { value: true } },
+            inputs: 1,
+            outputs: 1,
+            icon: "font-awesome/fa-plug",
+            label: function () { return this.name || "versiport " + this.port + " " + this.mode; },
+            paletteLabel: "versiport"
+        });
+        RED.nodes.registerType("c3-ir-in", {
+            category: "Crestron",
+            color: COLOR,
+            defaults: { name: { value: "" } },
+            inputs: 0,
+            outputs: 1,
+            icon: "font-awesome/fa-wifi",
+            label: function () { return this.name || "IR in"; },
+            paletteLabel: "IR in"
+        });
+        RED.nodes.registerType("c3-join-out", {
+            category: "Crestron raw",
+            color: COLOR,
+            defaults: {
+                name: { value: "" },
+                mcu: MCU, pipe: { value: "1" }, cid: { value: "" }, kind: { value: "digital" },
+                join: { value: "" }, ptype: { value: "" }
+            },
+            inputs: 1,
+            outputs: 1,
+            icon: "font-awesome/fa-sign-out",
+            align: "right",
+            label: function () {
+                return this.name || ["join out", this.mcu, this.pipe, this.cid, this.kind, this.join].filter(Boolean).join(" ");
+            },
+            paletteLabel: "join out"
+        });
+        RED.nodes.registerType("c3-command", {
+            category: "Crestron raw",
+            color: COLOR,
+            defaults: { name: { value: "" } },
+            inputs: 1,
+            outputs: 1,
+            icon: "font-awesome/fa-terminal",
+            label: function () { return this.name || "c3hwd command"; },
+            paletteLabel: "command"
+        });
+        RED.nodes.registerType("c3-rcon", {
+            category: "Crestron raw",
+            color: COLOR,
+            defaults: { name: { value: "" }, mcu: MCU },
+            inputs: 1,
+            outputs: 1,
+            icon: "font-awesome/fa-terminal",
+            label: function () { return this.name || "rcon " + this.mcu; },
+            paletteLabel: "rcon"
+        });
+        RED.nodes.registerType("c3-temperature", {
+            category: "Crestron",
+            color: COLOR,
+            defaults: {
+                name: { value: "" }, topic: { value: "temperature" },
+                interval: { value: 5, required: true, validate: RED.validators.number() }
+            },
+            inputs: 1,
+            outputs: 1,
+            icon: "font-awesome/fa-thermometer-half",
+            label: function () { return this.name || "temperature"; },
+            paletteLabel: "temperature"
+        });
+        RED.nodes.registerType("c3-fan", {
+            category: "Crestron",
+            color: COLOR,
+            defaults: {
+                name: { value: "" }, topic: { value: "fan" }
+            },
+            inputs: 0,
+            outputs: 1,
+            icon: "font-awesome/fa-asterisk",
+            label: function () { return this.name || "fan"; },
+            paletteLabel: "fan"
+        });
+    })();
+</script>
+
+<script type="text/html" data-template-name="c3-join-in">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-mcu">MCU</label><select id="node-input-mcu"><option value="">any</option><option value="in">in</option><option value="out">out</option></select></div>
+    <div class="form-row"><label for="node-input-pipe">Pipe</label><input type="text" id="node-input-pipe" placeholder="any (1 = AV, 2 = panel / ports)"></div>
+    <div class="form-row"><label for="node-input-cid">Cresnet ID</label><input type="text" id="node-input-cid" placeholder="any, for example 0x20"></div>
+    <div class="form-row"><label for="node-input-kind">Kind</label><select id="node-input-kind"><option value="">any</option><option value="digital">digital</option><option value="analog">analog</option><option value="serial">serial</option><option value="packet">other packet</option><option value="link">link up/down only</option><option value="fan">fan status</option><option value="msg">MSG faults</option><option value="knob">front panel knob</option><option value="sent">sent joins (c3hwd to the MCU)</option></select></div>
+    <div class="form-row"><label for="node-input-join">Join</label><input type="text" id="node-input-join" placeholder="any"></div>
+    <div class="form-row"><label for="node-input-initial">&nbsp;</label><input type="checkbox" id="node-input-initial" style="width:auto"> Send the present state on connect</div>
+</script>
+<script type="text/html" data-help-name="c3-join-in">
+    <p>The joins that the MCUs report, filtered. An empty field matches all.</p>
+    <h3>Outputs</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">boolean | number | string</span></dt><dd>The value (digital, analog), or the text of a serial join.</dd>
+        <dt>topic <span class="property-type">string</span></dt><dd><code>mcu/pipe/id/kind/join</code>, for example <code>in/1/20/analog/401</code>. A link change gives <code>in/link</code> with <code>"up"</code> or <code>"down"</code>.</dd>
+        <dt>event <span class="property-type">object</span></dt><dd>The raw c3hwd event. <code>event.initial</code> is true for the state sent on connect.</dd>
+    </dl>
+    <p>c3hwd sends a join only when its value changes. With the kind "sent joins", the node gives the joins that c3hwd sends to the MCUs instead (from any client), and no reported joins.</p>
+    <h3>DMPS3 front panel</h3>
+    <p>c3hwd has no front panel logic. A flow does it (see Import &gt; Examples &gt; node-red-contrib-c3). The buttons: IN MCU, pipe 2, ID 0x14, digital joins 0-7 (VGA 1-4, HDMI 1-4) and 10 (AUTO), on at the press. The knob: kind "front panel knob", <code>payload.steps</code> (signed). The button LEDs: c3-join-out, IN MCU, pipe 2, ID 0x14, analog on the same joins (0 off, 1 amber, 2 green blinking, 3 green).</p>
+</script>
+
+<script type="text/html" data-template-name="c3-join-log">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-rows">Rows</label><input type="text" id="node-input-rows"></div>
+    <div class="form-row"><label for="node-input-interval">Every (ms)</label><input type="text" id="node-input-interval"></div>
+</script>
+<script type="text/html" data-help-name="c3-join-log">
+    <p>A live log: the last joins that the MCUs reported, newest first, as an array of rows (<code>time, dir, source, join, value, name</code>) for a table, in both directions: <code>dir</code> is <code>rx</code> for a join that an MCU reported and <code>tx</code> for a join that c3hwd sent (from any client: a flow, the editor, the command line). <code>source</code> is <code>mcu/pipe/id</code>, <code>join</code> is the kind and the number (<code>analog 319</code>), <code>name</code> is the signal name and its value when the join has a name. The knob, the SW-R button, the IR receiver and USB keyboards are rows too (source <code>panel</code> or the USB device). It sends at most once per interval.</p>
+    <h3>Inputs</h3>
+    <dl class="message-properties">
+        <dt>topic "filter"</dt><dd><code>payload</code> = a text. Only the rows that contain it (any column, case-insensitive) are sent. Empty: all rows. It also applies to the events before it.</dd>
+        <dt>topic "pause"</dt><dd><code>payload</code> = true stops the updates (the node still collects), false sends again.</dd>
+        <dt>topic "clear"</dt><dd>Forgets the events.</dd>
+    </dl>
+    <p>To find the join of a front panel button: open the log, press the button, and read the newest rows.</p>
+</script>
+
+<script type="text/html" data-template-name="c3-command">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+</script>
+<script type="text/html" data-help-name="c3-command">
+    <p>Sends any request to c3hwd and gives the reply. For tools and tests. The requests are listed at the top of the c3hwd source (main.rs).</p>
+    <h3>Inputs</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">object</span></dt><dd>A request, for example <code>{"cmd":"joins","update":true}</code> (every join that the MCUs report, with the names) or <code>{"cmd":"names"}</code>.</dd>
+    </dl>
+    <h3>Outputs</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">object</span></dt><dd>The reply of c3hwd. An error reply gives a node error.</dd>
+    </dl>
+</script>
+
+<script type="text/html" data-template-name="c3-signal">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-signal">Signal</label><input type="text" id="node-input-signal" list="c3-signal-names" autocomplete="off" placeholder="e.g. input.5.sync_detected or panel.button.*"><datalist id="c3-signal-names"></datalist></div>
+    <div class="form-row"><label>&nbsp;</label><span id="c3-signal-info" style="display: inline-block; width: 70%; color: #666; font-size: 12px"></span></div>
+</script>
+<script type="text/html" data-help-name="c3-signal">
+    <p>Named signals of the unit, by name, with no Crestron joins. The editor lists the names of this unit (from c3hwd) and shows the type, the unit, the range or the values of the signal that you select.</p>
+    <p><b>Signal</b>: one name, for example <code>switch.video_source</code>, <code>input.5.sync_detected</code> or <code>out.analog.master_volume</code>. Or a pattern with <code>*</code>, for example <code>panel.button.*</code> (all front panel buttons) or <code>input.*.sync_detected</code>. Empty: the name comes from <code>msg.topic</code>.</p>
+    <p>Values are in the units of the signal table: dB as dB (<code>-20.0</code>), Hz as Hz, choices by name (<code>switch.video_source</code> = <code>"hdmi_1"</code>), on/off as true/false. The front panel: <code>panel.button.*</code> is true while a button is pressed, <code>panel.led.*</code> takes <code>"off"</code>, <code>"amber"</code>, <code>"green_blink"</code> or <code>"green"</code>, <code>panel.knob</code> gives whole clicks (+1 or -1, or more on a fast turn).</p>
+    <h3>Inputs</h3>
+    <dl class="message-properties">
+        <dt>payload</dt><dd>The new value of the configured signal, or of <code>msg.topic</code>.</dd>
+        <dt>payload <span class="property-type">object</span></dt><dd>With no name: <code>{name: value, ...}</code> sets several signals in one request. Analog values of one device go in one packet, for example <code>{"switch.video_source": "hdmi_1", "switch.audio_source": "hdmi_1"}</code>.</dd>
+    </dl>
+    <h3>Outputs</h3>
+    <dl class="message-properties">
+        <dt>payload</dt><dd>The value, at start and after a reconnect (<code>msg.initial</code> = true), then on each change.</dd>
+        <dt>topic <span class="property-type">string</span></dt><dd>The signal name (useful with a pattern).</dd>
+    </dl>
+    <p>c3hwd sends analog values in order, one packet per 20 ms. A newer value of a signal replaces a value that still waits, so a fast slider or knob builds no queue.</p>
+</script>
+
+<script type="text/html" data-template-name="c3-signals">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-interval">Every (ms)</label><input type="text" id="node-input-interval"></div>
+</script>
+<script type="text/html" data-help-name="c3-signals">
+    <p>Every named signal of the c3hwd join map with its value, as an array of <code>{name, kind, value, settable, scale, min, max, confidence}</code>. The node reads the list once and then follows the c3hwd events. It sends at most once per interval after a change. An input message reloads the list.</p>
+</script>
+
+<script type="text/html" data-template-name="c3-edid">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-input">Input</label><select id="node-input-input">
+        <option value="1">VGA 1</option><option value="2">VGA 2</option><option value="3">VGA 3</option><option value="4">VGA 4</option>
+        <option value="5">HDMI 1</option><option value="6">HDMI 2</option><option value="7">HDMI 3</option><option value="8">HDMI 4</option></select></div>
+</script>
+<script type="text/html" data-help-name="c3-edid">
+    <p>Reads or writes the EDID that one input shows to its source. The IN MCU checks each EDID. It keeps the old EDID when it rejects a new one (for example a mode faster than the input supports).</p>
+    <h3>Inputs</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">string | Buffer</span></dt><dd><code>"get"</code> reads the EDID. <code>"hdmi-out"</code> or <code>"dm-out"</code> copies the EDID of that display. A hex string or a Buffer writes that EDID (128 or 256 bytes).</dd>
+        <dt class="optional">name <span class="property-type">string</span></dt><dd>A name stored with the EDID (up to 50 bytes).</dd>
+    </dl>
+    <h3>Outputs</h3>
+    <dl class="message-properties"><dt>payload <span class="property-type">object</span></dt><dd><code>{edid, version, error_flags, errors, edid_name}</code>. After a write, <code>errors</code> lists why the MCU changed or rejected the EDID.</dd></dl>
+</script>
+<script type="text/html" data-template-name="c3-system">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-interval">Interval (s)</label><input type="text" id="node-input-interval"></div>
+</script>
+<script type="text/html" data-help-name="c3-system">
+    <p>The state of the unit, every interval and on an input message: the board family (<code>board</code>), the model entry of the device tree (<code>model_id</code>), why the image does not know the board (<code>new_board</code>, else null), the model name, host name, uptime, load, memory use, time, the IPv4 addresses per interface and, on a CP3N, the LAN address of the router module (<code>lan</code>).</p>
+</script>
+<script type="text/html" data-template-name="c3-relay">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-relay">Relay</label><input type="text" id="node-input-relay" placeholder="1-8"></div>
+</script>
+<script type="text/html" data-help-name="c3-relay">
+    <p>A relay of the I/O processor (CP3 family, relays 1-8). Input: <code>payload</code> true closes, false opens (<code>msg.n</code> picks another relay). Output: the commanded state on each change. The I/O processor gives no feedback, and its relays open when it starts.</p>
+</script>
+<script type="text/html" data-template-name="c3-versiport">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-port">Versiport</label><input type="text" id="node-input-port" placeholder="1-8"></div>
+    <div class="form-row"><label for="node-input-mode">Mode</label><select id="node-input-mode"><option value="din">digital in</option><option value="dout">digital out</option><option value="ain">analog in</option></select></div>
+    <div class="form-row"><label for="node-input-pullup">Pull-up</label><input type="checkbox" id="node-input-pullup" style="width: auto"></div>
+</script>
+<script type="text/html" data-help-name="c3-versiport">
+    <p>A versiport of the I/O processor (CP3 family, 1-8). The node sets the mode and the pull-up on deploy and when the I/O processor starts. Output: the reported value (digital: true/false, analog: 0-65535). Input (digital out only): <code>payload</code> true/false.</p>
+</script>
+<script type="text/html" data-template-name="c3-cec">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-port">Port</label><select id="node-input-port">
+        <option value="hdmi-out">HDMI OUT</option><option value="dm-out">DM OUT</option>
+        <option value="input-5">HDMI 1</option><option value="input-6">HDMI 2</option><option value="input-7">HDMI 3</option><option value="input-8">HDMI 4</option></select></div>
+</script>
+<script type="text/html" data-help-name="c3-cec">
+    <p>HDMI-CEC on one HDMI input or output. The MCU sends and receives the frames. The node gives the whole frame, header byte first.</p>
+    <h3>Inputs</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">string | Buffer</span></dt><dd>A CEC frame, for example <code>"40 04"</code> (Image View On to the TV) or <code>"4F 82 10 00"</code> (Active Source, broadcast).</dd>
+    </dl>
+    <h3>Outputs</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">Buffer</span></dt><dd>A received frame. <code>msg.hex</code> has it as hex.</dd>
+        <dt>topic "error" <span class="property-type">boolean</span></dt><dd>true when a sent frame got no ACK (the device is off, absent or has CEC off). The next good frame clears it.</dd>
+    </dl>
+    <p>Sending is proven on HDMI OUT and HDMI 1. Receiving is not tested yet (it needs a CEC device).</p>
+</script>
+<script type="text/html" data-template-name="c3-preset">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-output">Output</label><select id="node-input-output">
+        <option value="analog">AUDIO OUT (analog)</option><option value="digital">HDMI and DM OUT (digital)</option></select></div>
+</script>
+<script type="text/html" data-help-name="c3-preset">
+    <p>Audio presets 1-5 and the start-up volume of one output, as the stock unit has them. c3hwd keeps them in its settings file. A preset holds the levels, mutes, tone, EQ, limiter and delay of the output, but not the volume limits.</p>
+    <h3>Inputs</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">number</span></dt><dd>1-5 with <code>topic</code> "recall" (default), "save" or "clear".</dd>
+        <dt>topic "startup" <span class="property-type">number | null</span></dt><dd>The master volume in dB (-80.0..+10.0) that c3hwd sets when the MCU starts. null = keep the MCU value.</dd>
+    </dl>
+    <h3>Outputs</h3>
+    <dl class="message-properties"><dt>payload <span class="property-type">object</span></dt><dd>The reply: <code>{preset, signals}</code> after save, <code>{preset, changed, errors}</code> after recall, <code>{startup_volume}</code>.</dd></dl>
+</script>
+<script type="text/html" data-template-name="c3-hid">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-mode">Mode</label><select id="node-input-mode">
+        <option value="lines">lines (text up to Enter)</option><option value="keys">keys (each key code)</option></select></div>
+    <div class="form-row"><label for="node-input-device">Device filter</label><input type="text" id="node-input-device" placeholder="part of the device name, empty = all"></div>
+</script>
+<script type="text/html" data-help-name="c3-hid">
+    <p>USB keyboards, barcode scanners, presenters and keypads on the rear USB ports. c3hwd reads them through Linux input events.</p>
+    <h3>Outputs</h3>
+    <dl class="message-properties">
+        <dt>topic "line" <span class="property-type">string</span></dt><dd>(mode lines) The text typed up to Enter, US keyboard layout.</dd>
+        <dt>topic "key" <span class="property-type">number</span></dt><dd>(mode keys) The Linux key code. <code>msg.value</code>: 1 press, 2 repeat, 0 release.</dd>
+        <dt>topic "attached" / "detached" <span class="property-type">string</span></dt><dd>The device name. <code>msg.port</code> is the USB port path.</dd>
+    </dl>
+</script>
+<script type="text/html" data-template-name="c3-com">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-port">Port</label><select id="node-input-port"><option value="1">COM 1</option><option value="2">COM 2</option><option value="3">COM 3</option></select></div>
+    <div class="form-row"><label for="node-input-baud">Baud</label><select id="node-input-baud">
+        <option>300</option><option>600</option><option>1200</option><option>1800</option><option>2400</option><option>3600</option><option>4800</option><option>7200</option>
+        <option>9600</option><option>14400</option><option>19200</option><option>28800</option><option>38400</option><option>57600</option><option>115200</option></select></div>
+    <div class="form-row"><label for="node-input-parity">Parity</label><select id="node-input-parity"><option>none</option><option>even</option><option>odd</option></select></div>
+    <div class="form-row"><label for="node-input-dataBits">Data bits</label><select id="node-input-dataBits"><option>8</option><option>7</option></select></div>
+    <div class="form-row"><label for="node-input-stopBits">Stop bits</label><select id="node-input-stopBits"><option>1</option><option>2</option></select></div>
+    <div class="form-row"><label for="node-input-handshake">Handshake</label><select id="node-input-handshake"><option>none</option><option>rtscts</option><option>cts</option><option>rts</option><option>xonxoff</option></select></div>
+    <div class="form-row"><label for="node-input-pace">Pacing (ms)</label><input type="text" id="node-input-pace"></div>
+</script>
+<script type="text/html" data-help-name="c3-com">
+    <p>A COM port. DMPS3: COM 1 is the RS-232 port of the OUT MCU (TX RX RTS CTS G). CP3N: COM 1-3 are the Exar USB UARTs (handshake none, rtscts or xonxoff). The node sets the port on deploy and whenever the link comes up.</p>
+    <h3>Inputs</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">string | Buffer</span></dt><dd>The bytes to send.</dd>
+        <dt class="optional">config <span class="property-type">object</span></dt><dd>Change the settings: <code>{baud, parity, data_bits, stop_bits, handshake, pace}</code>.</dd>
+        <dt class="optional">rts <span class="property-type">boolean</span></dt><dd>Set the RTS line (only without RTS handshake).</dd>
+    </dl>
+    <h3>Outputs</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">string</span></dt><dd>Received data (in chunks, about 50 ms batching). <code>msg.hex</code> has the raw bytes. A CTS change gives <code>topic "cts"</code> (needs report_cts).</dd>
+    </dl>
+</script>
+
+<script type="text/html" data-template-name="c3-ir-out">
+    <div class="form-row"><label for="node-input-port">Port</label><input type="text" id="node-input-port" placeholder="1 (CP3 family: 1-8)"></div>
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-minRepeat">Min. repeats</label><input type="text" id="node-input-minRepeat"></div>
+</script>
+<script type="text/html" data-help-name="c3-ir-out">
+    <p>The IR OUT port (3.5 mm jack, IR emitter probe).</p>
+    <h3>Inputs</h3>
+    <dl class="message-properties">
+        <dt>payload</dt><dd>A raw Pronto hex code (<code>0000 006D ...</code>), or <code>{freq, header_us, repeat_us}</code> (mark/space times in µs), or <code>"stop"</code> to end a repeating code. With <code>msg.serial = true</code> the payload goes out as 1-way TTL serial at <code>msg.baud</code>.</dd>
+    </dl>
+</script>
+
+<script type="text/html" data-template-name="c3-ir-in">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+</script>
+<script type="text/html" data-help-name="c3-ir-in">
+    <p>Codes from the front panel IR receiver (decoded by the IR controller, RC5-style address and command).</p>
+    <h3>Outputs</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">object</span></dt><dd><code>{press, address, command, code}</code>; one message on press and one on release. <code>topic</code> is <code>ir/address/command</code>.</dd>
+    </dl>
+</script>
+
+<script type="text/html" data-template-name="c3-join-out">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-mcu">MCU</label><select id="node-input-mcu"><option value="in">in</option><option value="out">out</option></select></div>
+    <div class="form-row"><label for="node-input-pipe">Pipe</label><input type="text" id="node-input-pipe"></div>
+    <div class="form-row"><label for="node-input-cid">Cresnet ID</label><input type="text" id="node-input-cid" placeholder="default 0xF0"></div>
+    <div class="form-row"><label for="node-input-kind">Kind</label><select id="node-input-kind"><option value="digital">digital</option><option value="analog">analog</option><option value="raw">raw packet</option></select></div>
+    <div class="form-row"><label for="node-input-join">Join</label><input type="text" id="node-input-join"></div>
+    <div class="form-row"><label for="node-input-ptype">Packet type</label><input type="text" id="node-input-ptype" placeholder="raw only, for example 0x15"></div>
+</script>
+<script type="text/html" data-help-name="c3-join-out">
+    <p>Sends a join to an MCU through c3hwd. <code>msg.mcu</code>, <code>msg.pipe</code>, <code>msg.id</code>, <code>msg.kind</code>, <code>msg.join</code> and <code>msg.type</code> replace the settings.</p>
+    <h3>Inputs</h3>
+    <dl class="message-properties">
+        <dt>payload</dt><dd>Digital: true/false (also 1/0, "on"). Analog: 0..65535, or a signed level -32768..32767 (sent as two's complement), or an array of up to 16 <code>[join, value]</code> pairs (or <code>{join, value}</code>) sent in one packet. Raw: the packet data as hex.</dd>
+    </dl>
+    <h3>Outputs</h3>
+    <dl class="message-properties"><dt>sent <span class="property-type">string</span></dt><dd>The packet bytes (hex).</dd></dl>
+</script>
+
+<script type="text/html" data-template-name="c3-rcon">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-mcu">MCU</label><select id="node-input-mcu"><option value="in">in</option><option value="out">out</option></select></div>
+</script>
+<script type="text/html" data-help-name="c3-rcon">
+    <p>Sends <code>msg.payload</code> as a console line to the MCU (for example <code>VER</code>, <code>UPTIME</code>, <code>ERRLOG</code>) and sends the reply text as <code>msg.payload</code>.</p>
+</script>
+
+<script type="text/html" data-template-name="c3-temperature">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-topic"><i class="fa fa-tasks"></i> Topic</label><input type="text" id="node-input-topic"></div>
+    <div class="form-row"><label for="node-input-interval"><i class="fa fa-clock-o"></i> Every (s)</label><input type="text" id="node-input-interval"></div>
+</script>
+<script type="text/html" data-help-name="c3-temperature">
+    <p>Every hwmon temperature sensor, in &deg;C.</p>
+    <h3>Outputs</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">object</span></dt>
+        <dd><code>board</code> and <code>remote</code> (LM63 local and remote diode), one key per other sensor (chip name and I2C address, for example <code>lm77_48</code>), and <code>max</code>. Sent every interval and on each input message.</dd>
+    </dl>
+</script>
+
+<script type="text/html" data-template-name="c3-fan">
+    <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
+    <div class="form-row"><label for="node-input-topic"><i class="fa fa-tasks"></i> Topic</label><input type="text" id="node-input-topic"></div>
+</script>
+<script type="text/html" data-help-name="c3-fan">
+    <p>The fans and the temperatures, read only. c3hwd controls the fans on the hottest sensor (30 % up to 40 &deg;C, 60 % at 50 &deg;C, 100 % from 55 &deg;C). A flow cannot change the fan speed. When c3hwd stops, the fan chip uses its own table.</p>
+    <h3>Outputs</h3>
+    <dl class="message-properties">
+        <dt>payload <span class="property-type">object</span></dt>
+        <dd><code>{speed, temps, max, fault}</code>, on each change and every 10 s. <code>speed</code> is in percent (0 on a unit with no fan).</dd>
+    </dl>
+    <p>At 65 &deg;C, or when a sensor fails, <code>fault</code> is set and the MSG LED blinks. When a sensor fails, the fans run at 100 %.</p>
+</script>
