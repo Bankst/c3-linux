@@ -1,0 +1,20 @@
+[package]
+name = "c3hwd"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Crestron 3-Series hardware daemon: the USB link to the DMPS3 IN and OUT MCUs (Cresnet packets) and a JSON-lines API on a Unix socket"
+
+[dependencies]
+nusb = "0.1"
+futures-lite = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
