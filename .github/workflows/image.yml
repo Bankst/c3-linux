@@ -1,0 +1,64 @@
+# The public card image: U-Boot, the kernel, c3hwd, c3-update, the root
+# file system and the image. The image trusts keys/release.pub for update
+# bundles. With the secret C3_UPDATE_KEY (the minisign secret key of
+# keys/release.pub, without a password), also the signed update bundle.
+# A manual run uploads the files as a workflow artifact. A tag v* also
+# attaches them to the release of the tag. The armv7 root file system
+# builds under qemu-user (docker/setup-qemu-action).
+name: image
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - name: install zstd
+        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends zstd
+      - name: build.sh --public (--sign with the release key when the secret is set)
+        env:
+          C3_UPDATE_KEY: ${{ secrets.C3_UPDATE_KEY }}
+        run: |
+          if [ -n "$C3_UPDATE_KEY" ]; then
+            K=$RUNNER_TEMP/key
+            (umask 077 && mkdir -p "$K" && printf '%s\n' "$C3_UPDATE_KEY" > "$K/release.key")
+            cp keys/release.pub "$K/"
+            ./build.sh --public --sign "$K/release" work out
+            rm -rf "$K"
+          else
+            echo "No secret C3_UPDATE_KEY: no update bundle"
+            ./build.sh --public --trust keys/release.pub work out
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: c3-linux-image
+          path: |
+            out/c3-linux-*.img.zst
+            out/c3-linux-*.img.zst.sha256
+            out/c3-linux-*.c3up
+            out/c3-linux-*.c3up.sha256
+            out/rootfs.manifest
+            out/kernel.config
+            out/u-boot.config
+          compression-level: 0
+      - name: attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes "Card image of $GITHUB_REF_NAME. Sources: this tag, with the U-Boot and kernel bases of uboot/UBOOT_REV and kernel/KERNEL_REV and the patches in uboot/patches and kernel/patches."
+          gh release upload "$GITHUB_REF_NAME" out/c3-linux-*.img.zst out/c3-linux-*.img.zst.sha256 out/rootfs.manifest --clobber
+          for f in out/c3-linux-*.c3up out/c3-linux-*.c3up.sha256; do
+            [ -f "$f" ] && gh release upload "$GITHUB_REF_NAME" "$f" --clobber
+          done

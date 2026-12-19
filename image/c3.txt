@@ -1,0 +1,24 @@
+# c3.txt: boot settings of this card. U-Boot reads this file from the
+# boot partition (C3BOOT) after it has found the board, and before it
+# starts Linux. A line "name=value" sets a U-Boot variable. A line that
+# starts with "#" is a comment. As shipped, the file changes nothing.
+#
+# U-Boot finds the board family. It cannot tell all models apart, so it
+# starts the default model of the family:
+#   no device at I2C3 0x74   DMPS3 family  imx53-crestron-dmps3-4k-100-c.dtb
+#   CP3 family base board    CP3 family    imx53-crestron-cp3n.dtb
+#
+# Start another device tree. U-Boot looks for it in the folder of the
+# slot (a/ or b/), then in the top folder of this partition (copy your
+# .dtb file there):
+#fdtfile=imx53-crestron-dmps3-4k-150-c.dtb
+#
+# Start the other system slot (a or b) instead of the good slot:
+#c3_boot_slot=b
+#
+# Add kernel arguments:
+#c3_extra_bootargs=loglevel=8
+#
+# On a model that the image does not know, Linux writes a status report
+# with the U-Boot output to this partition, 60 s after the start:
+# c3-report-<model>.txt. See docs/models.md of c3-linux.
