@@ -1,0 +1,40 @@
+name: tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint:
+    name: syntax and data (ci/lint.sh)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: install busybox
+        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends busybox
+      - name: ci/lint.sh
+        run: sh ci/lint.sh
+
+  c3hwd:
+    name: c3hwd tests and armv7 build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: c3hwd/build.sh
+        run: ./c3hwd/build.sh work/c3hwd out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: c3hwd
+          path: out/c3hwd
+
+  c3-update:
+    name: c3-update tests and armv7 build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: c3-update/build.sh
+        run: ./c3-update/build.sh work/c3-update out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: c3-update
+          path: out/c3-update
