@@ -1,0 +1,4 @@
+# Rust for c3hwd: a static armv7 musl binary, linked with rust-lld
+# (c3hwd/.cargo/config.toml). The host target runs the unit tests.
+FROM rust:1.100.1-slim
+RUN rustup target add armv7-unknown-linux-musleabihf

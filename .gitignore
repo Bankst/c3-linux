@@ -1,0 +1,8 @@
+out/
+work/
+*.img
+*.img.zst
+*.img.zst.sha256
+*.bin
+target/
+__pycache__/
