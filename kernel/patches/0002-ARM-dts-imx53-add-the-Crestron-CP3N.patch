@@ -1,0 +1,406 @@
+From 277dad4876926d5ba1cdbef3eee22dce6b2ef4b6 Mon Sep 17 00:00:00 2001
+From: unex <7575866+unex@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 22:30:35 -0700
+Subject: [PATCH 2/2] ARM: dts: imx53: add the Crestron CP3N
+
+The Crestron CP3N control system uses the same i.MX53 CPU module as the
+DMPS3-4K-100-C.
+
+Add its device tree and its drivers in dmps3.config: the PCA953x
+expander with the SW-R key, the Exar USB UARTs of the COM ports and the
+DS3231 RTC.
+
+Assisted-by: claude-opus-5-5
+---
+ arch/arm/boot/dts/nxp/imx/Makefile            |   1 +
+ .../boot/dts/nxp/imx/imx53-crestron-cp3n.dts  | 340 ++++++++++++++++++
+ arch/arm/configs/dmps3.config                 |  13 +
+ 3 files changed, 354 insertions(+)
+ create mode 100644 arch/arm/boot/dts/nxp/imx/imx53-crestron-cp3n.dts
+
+diff --git a/arch/arm/boot/dts/nxp/imx/Makefile b/arch/arm/boot/dts/nxp/imx/Makefile
+index 93101d45a79a..c4c26bb8c1cd 100644
+--- a/arch/arm/boot/dts/nxp/imx/Makefile
++++ b/arch/arm/boot/dts/nxp/imx/Makefile
+@@ -37,6 +37,7 @@ dtb-$(CONFIG_SOC_IMX51) += \
+ 	imx51-zii-scu3-esb.dtb
+ dtb-$(CONFIG_SOC_IMX53) += \
+ 	imx53-ard.dtb \
++	imx53-crestron-cp3n.dtb \
+ 	imx53-crestron-dmps3-4k-100-c.dtb \
+ 	imx53-crestron-tss752.dtb \
+ 	imx53-crestron-tsw1050.dtb \
+diff --git a/arch/arm/boot/dts/nxp/imx/imx53-crestron-cp3n.dts b/arch/arm/boot/dts/nxp/imx/imx53-crestron-cp3n.dts
+new file mode 100644
+index 000000000000..8275e9f8abe1
+--- /dev/null
++++ b/arch/arm/boot/dts/nxp/imx/imx53-crestron-cp3n.dts
+@@ -0,0 +1,340 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Crestron CP3N control system.
++ *
++ * The CPU module is the one of the DMPS3-4K-100-C (same DDR setup, same
++ * boot loader base, same PMIC writes). This device tree has only what the
++ * stock CP3N boot loader proves: the console, the boot card, the PMIC,
++ * the Ethernet with one PHY that the FEC driver finds by a scan of the
++ * MDIO bus, and the base board I/O expander at I2C3 0x74 with the SW-R
++ * button. The stock OS adds the LEDs, the PHY reset and the USB hub. Pins
++ * with an unknown role have no node, so no driver changes them.
++ *
++ * The compatible list ends with "crestron,cp3", so the software of the
++ * card image also serves another model of the CP3 family that uses this
++ * device tree or includes it.
++ *
++ * U-Boot powers the USB hub (GPIO3_16 high, GPIO6_6 reset released) and
++ * sets the expander port 1 as the stock OS does. On the hub: the I/O
++ * processor (USB 14be:0019, hub port 5) and the Exar USB UARTs (COM).
++ * The LAN goes through the internal router module, which gives the i.MX
++ * its address by DHCP.
++ */
++
++/dts-v1/;
++#include "imx53.dtsi"
++#include <dt-bindings/input/input.h>
++
++/ {
++	model = "Crestron CP3N";
++	compatible = "crestron,cp3n", "crestron,cp3", "fsl,imx53";
++
++	/* U-Boot gives the kernel command line. */
++	chosen {
++		stdout-path = &uart1;
++	};
++
++	/*
++	 * The battery-backed DS3231 is the system clock (rtc0). The PMIC RTC
++	 * (not set) needs an alias too, else it probes first and takes ID 0.
++	 */
++	aliases {
++		rtc0 = &rtc;
++		rtc1 = &pmic;
++	};
++
++	/*
++	 * The SW-R button ("software reset") is input 9 (port 1 bit 1) of the
++	 * expander at I2C3 0x74, low while pressed. Stock reads it in the boot
++	 * loader. No interrupt line of the expander is known, so poll it.
++	 * c3hwd restarts Node-RED on a press, as on the DMPS3.
++	 */
++	gpio-keys {
++		compatible = "gpio-keys-polled";
++		poll-interval = <50>;
++
++		key-sw-reset {
++			label = "SW-R";
++			gpios = <&expander 9 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_RESTART>;
++		};
++	};
++
++	/*
++	 * The two LEDs of the stock NLED driver, both checked on the unit
++	 * (2026-12-19). NLED 0 is the front MSG LED (red) on expander port 1
++	 * bit 3. The stock error logger drives it. NLED 1 is a green LED on
++	 * the board, inside the case, on GPIO7_7. The front PWR LED shows
++	 * the supply only. No CPU or PMIC line changes it. No NET LED is
++	 * known.
++	 */
++	leds {
++		compatible = "gpio-leds";
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_leds>;
++
++		led-status {
++			label = "status";
++			gpios = <&gpio7 7 GPIO_ACTIVE_HIGH>;
++			/* Blinks until c3hwd sees the control program run */
++			linux,default-trigger = "timer";
++		};
++
++		led-msg {
++			label = "msg";
++			gpios = <&expander 11 GPIO_ACTIVE_HIGH>;
++			default-state = "off";
++		};
++	};
++
++	/*
++	 * Stock "power button" driver on GPIO1_8, active low (a press of more
++	 * than 100 ms suspends, 7 s resets). Which button it is, is not known.
++	 */
++	power-key {
++		compatible = "gpio-keys";
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_power_key>;
++
++		key-power {
++			label = "power";
++			gpios = <&gpio1 8 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_POWER>;
++			debounce-interval = <20>;
++		};
++	};
++
++	/* Two chip selects of 512 MiB each (the DDR setup of the stock boot loader). */
++	memory@70000000 {
++		device_type = "memory";
++		reg = <0x70000000 0x20000000>,
++		      <0xb0000000 0x20000000>;
++	};
++};
++
++/*
++ * Run the CPU at 800 MHz at most, as stock does. The PMIC has no voltage
++ * constraints here (see the DMPS3 device tree), so the 1.0 and 1.2 GHz
++ * points of imx53.dtsi would run on the 800 MHz voltage.
++ */
++&cpu0 {
++	operating-points = <
++		/* kHz    uV */
++		 166666  850000
++		 400000  900000
++		 800000 1050000
++	>;
++};
++
++/*
++ * The boot card on the SD1 pads (the slot of the CPU module, as on the
++ * DMPS3). The stock boot loader can also use eSDHC3 when the boot mode
++ * selects it.
++ */
++&esdhc1 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pinctrl_esdhc1>;
++	bus-width = <4>;
++	broken-cd;
++	no-1-8-v;
++	status = "okay";
++};
++
++/*
++ * RMII with one PHY (stock accepts LAN8700, LAN8720/8710, DP83640 or
++ * AM79C874 at any MDIO address). Without a phy-handle the
++ * FEC driver uses the first PHY that it finds on the bus.
++ */
++&fec {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pinctrl_fec>, <&pinctrl_phy_reset>;
++	phy-mode = "rmii";
++	/* The stock OS pulses GPIO7_6 low for 100 us, then waits 21 ms. */
++	phy-reset-gpios = <&gpio7 6 GPIO_ACTIVE_LOW>;
++	phy-reset-duration = <1>;
++	phy-reset-post-delay = <21>;
++	status = "okay";
++};
++
++&i2c1 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pinctrl_i2c1>;
++	clock-frequency = <100000>;
++	status = "okay";
++
++	/*
++	 * Dialog DA9053 PMIC of the CPU module. The boot loader writes the
++	 * same values on both boards. Every rail is always on and has no
++	 * voltage constraints, so Linux never changes a rail.
++	 */
++	pmic: pmic@48 {
++		compatible = "dlg,da9053-aa", "dlg,da9052";
++		reg = <0x48>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&pinctrl_pmic>;
++		interrupt-parent = <&gpio7>;
++		interrupts = <11 IRQ_TYPE_LEVEL_LOW>;
++
++		regulators {
++			buck1 { regulator-always-on; regulator-boot-on; };
++			buck2 { regulator-always-on; regulator-boot-on; };
++			buck3 { regulator-always-on; regulator-boot-on; };
++			buck4 { regulator-always-on; regulator-boot-on; };
++			ldo1 { regulator-always-on; regulator-boot-on; };
++			ldo2 { regulator-always-on; regulator-boot-on; };
++			ldo3 { regulator-always-on; regulator-boot-on; };
++			ldo4 { regulator-always-on; regulator-boot-on; };
++			ldo5 { regulator-always-on; regulator-boot-on; };
++			ldo6 { regulator-always-on; regulator-boot-on; };
++			ldo7 { regulator-always-on; regulator-boot-on; };
++			ldo8 { regulator-always-on; regulator-boot-on; };
++			ldo9 { regulator-always-on; regulator-boot-on; };
++			ldo10 { regulator-always-on; regulator-boot-on; };
++		};
++	};
++};
++
++&i2c3 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pinctrl_i2c3>;
++	clock-frequency = <100000>;
++	status = "okay";
++
++	/*
++	 * Base board I/O expander (PCA9539 class, register 0 = BaseBoardId).
++	 * Port 0: board ID (0xf3 on the known CP3N, low nibble 3 = CP3N).
++	 * Port 1: bit 0 IO_RESET_N (I/O processor reset, active low), bit 1
++	 * SW-R button, bit 3 LED (NLED 0), bit 7 LP_GPIO3 (set after the hub
++	 * reset), bits 2, 4-6 unknown. U-Boot sets port 1 as the stock OS
++	 * does (outputs 0x85, bit 1 input). The driver keeps
++	 * the directions and the output values at probe.
++	 */
++	/*
++	 * Maxim DS3231 RTC with a backup battery (checked on the unit: the
++	 * temperature register and the time kept through power off). The
++	 * stock OS wrote local time, Linux keeps UTC.
++	 */
++	rtc: rtc@68 {
++		compatible = "maxim,ds3231";
++		reg = <0x68>;
++	};
++
++	expander: gpio@74 {
++		compatible = "nxp,pca9539";
++		reg = <0x74>;
++		gpio-controller;
++		#gpio-cells = <2>;
++		gpio-line-names =
++			"", "", "", "", "", "", "", "",
++			"IO_RESET_N", "SW_RST_N", "", "LED_NLED0", "", "", "", "LP_GPIO3";
++	};
++};
++
++/* A read of IIM fuse bank 4 stops the CPU (seen on the DMPS3). */
++&iim {
++	status = "disabled";
++};
++
++&iomuxc {
++	pinctrl_esdhc1: esdhc1grp {
++		fsl,pins = <
++			MX53_PAD_SD1_DATA0__ESDHC1_DAT0		0x1d5
++			MX53_PAD_SD1_DATA1__ESDHC1_DAT1		0x1d5
++			MX53_PAD_SD1_DATA2__ESDHC1_DAT2		0x1d5
++			MX53_PAD_SD1_DATA3__ESDHC1_DAT3		0x1d5
++			MX53_PAD_SD1_CMD__ESDHC1_CMD		0x1d5
++			MX53_PAD_SD1_CLK__ESDHC1_CLK		0x1d5
++		>;
++	};
++
++	/* The RMII pads and pad values of the stock boot loader (as the DMPS3) */
++	pinctrl_fec: fecgrp {
++		fsl,pins = <
++			MX53_PAD_FEC_MDC__FEC_MDC		0x0e4
++			MX53_PAD_FEC_MDIO__FEC_MDIO		0x1ec
++			MX53_PAD_FEC_REF_CLK__FEC_TX_CLK	0x100
++			MX53_PAD_FEC_RX_ER__FEC_RX_ER		0x100
++			MX53_PAD_FEC_CRS_DV__FEC_RX_DV		0x100
++			MX53_PAD_FEC_RXD1__FEC_RDATA_1		0x100
++			MX53_PAD_FEC_RXD0__FEC_RDATA_0		0x100
++			MX53_PAD_FEC_TX_EN__FEC_TX_EN		0x004
++			MX53_PAD_FEC_TXD1__FEC_TDATA_1		0x004
++			MX53_PAD_FEC_TXD0__FEC_TDATA_0		0x004
++		>;
++	};
++
++	pinctrl_leds: ledsgrp {
++		fsl,pins = <
++			MX53_PAD_PATA_DA_1__GPIO7_7		0x1e4
++		>;
++	};
++
++	pinctrl_phy_reset: phyresetgrp {
++		fsl,pins = <
++			MX53_PAD_PATA_DA_0__GPIO7_6		0x1e4
++		>;
++	};
++
++	pinctrl_power_key: powerkeygrp {
++		fsl,pins = <
++			MX53_PAD_GPIO_8__GPIO1_8		0x1e4
++		>;
++	};
++
++	pinctrl_pmic: pmicgrp {
++		fsl,pins = <
++			MX53_PAD_GPIO_16__GPIO7_11		0x80000000
++		>;
++	};
++
++	pinctrl_i2c1: i2c1grp {
++		fsl,pins = <
++			MX53_PAD_CSI0_DAT8__I2C1_SDA		0x400001ed
++			MX53_PAD_CSI0_DAT9__I2C1_SCL		0x400001ed
++		>;
++	};
++
++	pinctrl_i2c3: i2c3grp {
++		fsl,pins = <
++			MX53_PAD_GPIO_3__I2C3_SCL		0x400001ed
++			MX53_PAD_GPIO_6__I2C3_SDA		0x400001ed
++		>;
++	};
++
++	pinctrl_uart1: uart1grp {
++		fsl,pins = <
++			MX53_PAD_CSI0_DAT10__UART1_TXD_MUX	0x1c5
++			MX53_PAD_CSI0_DAT11__UART1_RXD_MUX	0x1c5
++		>;
++	};
++};
++
++/* The console, 115200 8N1 (the pins of the stock boot loader) */
++&uart1 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&pinctrl_uart1>;
++	status = "okay";
++};
++
++/*
++ * USB host 1 with the internal PHY: the USB hub with the I/O processor
++ * (14be:0019) and the Exar USB UARTs. U-Boot powers the hub.
++ */
++&usbh1 {
++	phy_type = "utmi";
++	disable-over-current;
++	status = "okay";
++};
++
++/*
++ * The front USB device port (i.MX53 OTG): a serial console with the Linux
++ * serial gadget (ttyGS0, CDC ACM on the host).
++ */
++&usbotg {
++	dr_mode = "peripheral";
++	status = "okay";
++};
++
++&wdog1 {
++	status = "okay";
++};
+diff --git a/arch/arm/configs/dmps3.config b/arch/arm/configs/dmps3.config
+index 032c4ccf3359..8b4b75917d0c 100644
+--- a/arch/arm/configs/dmps3.config
++++ b/arch/arm/configs/dmps3.config
+@@ -103,6 +103,11 @@ CONFIG_USB_SERIAL_PL2303=y
+ CONFIG_USB_SERIAL_CP210X=y
+ CONFIG_USB_SERIAL_CH341=y
+ 
++# CP3N (same card image): the I/O expander of the base board at I2C3 0x74
++# (PCA9539 class, SW-R button on port 1 bit 1, no interrupt line known).
++CONFIG_GPIO_PCA953X=y
++CONFIG_KEYBOARD_GPIO_POLLED=y
++
+ # The front USB device port (i.MX53 OTG, "COMPUTER" on the DMPS3): a
+ # configfs gadget that c3-gadget makes at the start. One configuration
+ # with two functions that Windows 10 and 11, macOS and Linux use with
+@@ -118,3 +123,11 @@ CONFIG_USB_CONFIGFS_NCM=y
+ # CONFIG_USB_G_SERIAL is not set
+ # CONFIG_USB_CDC_COMPOSITE is not set
+ # CONFIG_USB_ETH is not set
++
++# CP3N COM ports: Exar XR21V1410/1412 USB UARTs on the internal hub.
++CONFIG_USB_SERIAL_XR=y
++
++# Battery-backed DS3231 RTC on I2C3 0x68 (CP3N, checked). The device tree
++# makes it rtc0, so the kernel sets the clock from it at start and writes
++# it back every 11 minutes while NTP is in sync (chrony rtcsync).
++CONFIG_RTC_DRV_DS1307=y

@@ -1,0 +1,9 @@
+# The kernel base of the card image: a commit of github.com/tsx-mainline/linux
+# (the i.MX53 kernel of the Crestron xx50 panels). kernel/patches/ goes on top.
+# The tag keeps the commit in the fork when its branch moves on. The
+# build fetches commit=.
+url=https://github.com/tsx-mainline/linux
+branch=tsx-xx50-lts
+base=v6.18.54
+commit=444eacdf39e28d3b18f2b529346e06ced11767e3
+tag=c3-base-1
