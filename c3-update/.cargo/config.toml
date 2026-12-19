@@ -1,0 +1,4 @@
+# Cross build for the boards (Alpine, musl, armv7 hard float): a static
+# binary linked with the LLVM linker that ships with Rust.
+[target.armv7-unknown-linux-musleabihf]
+linker = "rust-lld"
