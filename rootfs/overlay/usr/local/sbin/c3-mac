@@ -1,0 +1,102 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# c3-mac: the MAC address of eth0.
+#
+#   c3-mac                 show the MAC of eth0 and the saved MAC
+#   c3-mac set <mac>       save the MAC (aa:bb:cc:dd:ee:ff), apply it at
+#                          the next start
+#   c3-mac set <mac> now   save the MAC and apply it now (eth0 restarts,
+#                          the DHCP address can change)
+#   c3-mac boot            used by the c3-mac service before networking
+#
+# /etc/c3-mac holds the MAC (one line, "#" lines are comments). At the
+# start, the service applies the saved MAC. Without a saved MAC it keeps a
+# Crestron MAC (00:10:7f) that U-Boot read from the card. Else it saves a
+# random locally administered MAC, so the unit keeps one address from
+# start to start. On the CP3N, c3-router replaces a random MAC with the
+# CPU MAC that the router module knows.
+set -eu
+F=/etc/c3-mac
+IF=eth0
+
+die() {
+	echo "c3-mac: $*" >&2
+	exit 1
+}
+
+# Lower case aa:bb:cc:dd:ee:ff, unicast, not zero. Empty if not valid.
+norm() {
+	m=$(echo "$1" | tr 'A-F-' 'a-f:')
+	echo "$m" | grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || return 0
+	[ "$m" = 00:00:00:00:00:00 ] && return 0
+	[ $((0x${m%%:*} & 1)) -eq 0 ] || return 0
+	echo "$m"
+}
+
+saved() {
+	[ -f "$F" ] || return 0
+	norm "$(grep -v '^[[:space:]]*#' "$F" | grep -m 1 . || true)"
+}
+
+current() {
+	cat /sys/class/net/$IF/address 2>/dev/null || true
+}
+
+save() {
+	printf '# %s\n%s\n' "$2" "$1" > "$F.new" && mv "$F.new" "$F"
+}
+
+apply_now() {
+	ifdown $IF > /dev/null 2>&1 || true
+	ip link set dev $IF down
+	ip link set dev $IF address "$1"
+	ifup $IF
+}
+
+case "${1:-}" in
+"")
+	echo "$IF:      $(current)"
+	s=$(saved)
+	if [ -z "$s" ]; then
+		echo "$F: (no MAC)"
+	elif grep -q '^# random' "$F"; then
+		echo "$F: $s (random, set the MAC of the unit with: c3-mac set <mac>)"
+	else
+		echo "$F: $s"
+	fi
+	;;
+set)
+	[ $# -ge 2 ] || die "give the MAC: c3-mac set aa:bb:cc:dd:ee:ff [now]"
+	m=$(norm "$2")
+	[ -n "$m" ] || die "not a unicast MAC: $2"
+	save "$m" "${C3_MAC_NOTE:-set with c3-mac set}"
+	echo "saved $m in $F"
+	if [ "${3:-}" = now ]; then
+		apply_now "$m"
+	else
+		echo "the MAC applies at the next start (or: c3-mac set $m now)"
+	fi
+	;;
+boot)
+	m=$(saved)
+	if [ -z "$m" ]; then
+		case "$(current)" in
+		00:10:7f:*) exit 0 ;;
+		esac
+		r=$(od -An -tx1 -N5 /dev/urandom | tr -s ' \n' ' ')
+		m=$(echo "02$r" | sed 's/^ *//; s/ *$//; s/ /:/g')
+		m=$(norm "$m")
+		[ -n "$m" ] || die "no random MAC"
+		save "$m" "random (no MAC of the unit known), set the MAC with: c3-mac set <mac>"
+		echo "c3-mac: random MAC $m saved in $F"
+	fi
+	[ "$(current)" = "$m" ] && exit 0
+	ip link set dev $IF down 2>/dev/null || true
+	ip link set dev $IF address "$m"
+	;;
+*)
+	sed -n '4,12s/^# \{0,1\}//p' "$0"
+	exit 2
+	;;
+esac

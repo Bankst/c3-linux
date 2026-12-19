@@ -1,0 +1,44 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# c3-init: the first process (U-Boot gives init=/sbin/c3-init). The root
+# file system of a slot is read-only, and an update replaces it. The data
+# of the unit is on the data partition (p4): c3-init checks it, mounts it
+# on /data, puts overlays on /etc, /var/lib and /root (the changes go to
+# /data/<folder>), binds /data/log to /var/log and then starts OpenRC.
+# Without a usable data partition the changes go to a tmpfs and are lost
+# at the next start, so that the unit starts in any case.
+
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+DATA=/dev/mmcblk0p4
+
+say() { echo "c3-init: $*"; }
+
+mount -t proc proc /proc 2>/dev/null
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+
+data_in_ram() {
+	say "$1: the data of the unit stays in RAM only"
+	mount -t tmpfs -o mode=755 tmpfs /data
+}
+
+if [ -b $DATA ]; then
+	e2fsck -p $DATA > /dev/null 2>&1
+	rc=$?
+	# 0: clean, 1: fixed, 2: fixed, reboot needed (only for a mounted fs)
+	[ $rc -lt 4 ] || say "e2fsck $DATA: exit code $rc"
+	mount -t ext4 -o noatime $DATA /data || data_in_ram "cannot mount $DATA"
+else
+	data_in_ram "no $DATA"
+fi
+
+for d in etc var/lib root; do
+	mkdir -p /data/$d /data/.work/$d
+	mount -t overlay overlay -o lowerdir=/$d,upperdir=/data/$d,workdir=/data/.work/$d /$d ||
+		say "no overlay on /$d: changes there fail"
+done
+chmod 700 /data/root
+mkdir -p /data/log
+mount --bind /data/log /var/log || say "no bind of /data/log: /var/log is read-only"
+
+exec /sbin/init "$@"

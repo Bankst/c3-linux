@@ -1,0 +1,371 @@
+name	mcu	pipe	id	kind	join_ctl	join_fb	ctl_mode	type	unit	factor	values	min	max	idle	confidence	note	alias
+# DMPS3-4K-100-C named signals for c3hwd (signal table v2). alias: old names of the signal, comma-separated (c3hwd takes them in get and set). join_ctl and join_fb are wire join numbers. mcu "host": a flow does the logic, no MCU join. type: bool, bool_inv (wire 1 = false), uint, int (signed 16-bit), enum (values: wire=name,...), text, bytes (hex), clicks (the knob: steps x factor, whole clicks only). The value of a signal is wire x factor in unit. min, max and idle are wire values. confidence: live (tested on the unit), inferred, guess, or code (host logic).
+device.front_panel_lock	host			digital				bool							code		
+input.1.name	host			serial				text							code		
+input.2.name	host			serial				text							code		
+input.3.name	host			serial				text							code		
+input.4.name	host			serial				text							code		
+input.5.name	host			serial				text							code		
+input.6.name	host			serial				text							code		
+input.7.name	host			serial				text							code		
+input.8.name	host			serial				text							code		
+output.name	host			serial				text							code		
+switch.video_source	in	1	0x00	analog	2	42	value	enum			0=none,1=vga_1,2=vga_2,3=vga_3,4=vga_4,5=hdmi_1,6=hdmi_2,7=hdmi_3,8=hdmi_4	0	8	0	live		
+switch.audio_source	in	1	0x00	analog	3	43	value	enum			0=none,1=analog_1,2=analog_2,3=analog_3,4=analog_4,5=hdmi_1,6=hdmi_2,7=hdmi_3,8=hdmi_4	0	8	0	live		
+switch.auto_mode	in	1	0x00	digital	350	350	level	bool						0	live	on=auto	
+switch.auto_precedence	host			analog				uint							inferred		
+panel.button.vga_1	in	2	0x14	digital		0		bool							live	true while pressed	
+panel.button.vga_2	in	2	0x14	digital		1		bool							live	true while pressed	
+panel.button.vga_3	in	2	0x14	digital		2		bool							live	true while pressed	
+panel.button.vga_4	in	2	0x14	digital		3		bool							live	true while pressed	
+panel.button.hdmi_1	in	2	0x14	digital		4		bool							live	true while pressed	
+panel.button.hdmi_2	in	2	0x14	digital		5		bool							live	true while pressed	
+panel.button.hdmi_3	in	2	0x14	digital		6		bool							live	true while pressed	
+panel.button.hdmi_4	in	2	0x14	digital		7		bool							live	true while pressed	
+panel.button.auto	in	2	0x14	digital		10		bool							live	true while pressed	
+panel.led.vga_1	in	2	0x14	analog	0		value	enum			0=off,1=amber,2=green_blink,3=green				live	write only	
+panel.led.vga_2	in	2	0x14	analog	1		value	enum			0=off,1=amber,2=green_blink,3=green				live	write only	
+panel.led.vga_3	in	2	0x14	analog	2		value	enum			0=off,1=amber,2=green_blink,3=green				live	write only	
+panel.led.vga_4	in	2	0x14	analog	3		value	enum			0=off,1=amber,2=green_blink,3=green				live	write only	
+panel.led.hdmi_1	in	2	0x14	analog	4		value	enum			0=off,1=amber,2=green_blink,3=green				live	write only	
+panel.led.hdmi_2	in	2	0x14	analog	5		value	enum			0=off,1=amber,2=green_blink,3=green				live	write only	
+panel.led.hdmi_3	in	2	0x14	analog	6		value	enum			0=off,1=amber,2=green_blink,3=green				live	write only	
+panel.led.hdmi_4	in	2	0x14	analog	7		value	enum			0=off,1=amber,2=green_blink,3=green				live	write only	
+panel.led.auto	in	2	0x14	analog	10		value	enum			0=off,1=amber,2=green_blink,3=green				live	write only	
+panel.knob	out	2	0x14	knob				clicks		0.25					live	4 steps per click	
+input.1.video_detected	in	1	0x01	digital		402		bool_inv						1	code	invert (wire 1 = no video)	
+input.1.sync_detected	in	1	0x01	digital		403		bool						0	code		
+input.1.h_res	in	1	0x01	analog		401		uint	px			0	1920	0	code		
+input.1.v_res	in	1	0x01	analog		402		uint	lines			0	1200	0	code		
+input.1.refresh_rate	in	1	0x01	analog		403		uint	Hz			0		0	code		
+input.1.aspect_ratio	in	1	0x01	analog		404		uint		0.01		0		0	code	16:9 = 1.77	
+input.1.routed	in	1	0x01	digital		410		bool						0	inferred	on = this input is the video source	
+input.1.video_type	in	1	0x01	analog	400	400	value	uint				0		0	code		
+input.1.audio_gain	in	1	0x0d	analog	353	353	value	int	dB	0.1		-100	100	0	inferred		
+input.1.edid	in	1	0x01	serial	206	206		bytes						hex:105 bytes	live	raw EDID block (JOIN-MAP 8.3)	
+input.1.auto_calibrate	in	1	0x01	digital	409	409	pulse	bool						0	code	fb = calibration in progress	
+input.1.brightness	in	1	0x01	analog	405	405	value	int				-50	50	0	live		
+input.1.contrast	in	1	0x01	analog	406	406	value	int				-50	50	0	code		
+input.1.saturation	in	1	0x01	analog	407	407	value	int				-50	50	0	code		
+input.1.hue	in	1	0x01	analog	408	408	value	int				-50	50	0	code		
+input.1.red	in	1	0x01	analog	415	415	value	int				-50	50	0	code		
+input.1.green	in	1	0x01	analog	416	416	value	int				-50	50	0	code		
+input.1.blue	in	1	0x01	analog	417	417	value	int				-50	50	0	code		
+input.1.type_control	in	1	0x01	analog	440	440	value	enum			0=auto,1=rgb,2=ypbpr,3=s_video,4=composite	0	4	0	code		
+input.1.position_x	in	1	0x01	analog	420	420	value	int						0	code		
+input.1.position_y	in	1	0x01	analog	421	421	value	int						0	code		
+input.2.video_detected	in	1	0x02	digital		402		bool_inv						1	code	invert (wire 1 = no video)	
+input.2.sync_detected	in	1	0x02	digital		403		bool						0	code		
+input.2.h_res	in	1	0x02	analog		401		uint	px			0	1920	0	code		
+input.2.v_res	in	1	0x02	analog		402		uint	lines			0	1200	0	code		
+input.2.refresh_rate	in	1	0x02	analog		403		uint	Hz			0		0	code		
+input.2.aspect_ratio	in	1	0x02	analog		404		uint		0.01		0		0	code	16:9 = 1.77	
+input.2.routed	in	1	0x02	digital		410		bool						0	inferred	on = this input is the video source	
+input.2.video_type	in	1	0x02	analog	400	400	value	uint				0		0	code		
+input.2.audio_gain	in	1	0x0d	analog	354	354	value	int	dB	0.1		-100	100	0	inferred		
+input.2.edid	in	1	0x02	serial	206	206		bytes						hex:105 bytes	live	raw EDID block (JOIN-MAP 8.3)	
+input.2.auto_calibrate	in	1	0x02	digital	409	409	pulse	bool						0	code	fb = calibration in progress	
+input.2.brightness	in	1	0x02	analog	405	405	value	int				-50	50	0	code		
+input.2.contrast	in	1	0x02	analog	406	406	value	int				-50	50	0	code		
+input.2.saturation	in	1	0x02	analog	407	407	value	int				-50	50	0	code		
+input.2.hue	in	1	0x02	analog	408	408	value	int				-50	50	0	code		
+input.2.red	in	1	0x02	analog	415	415	value	int				-50	50	0	code		
+input.2.green	in	1	0x02	analog	416	416	value	int				-50	50	0	code		
+input.2.blue	in	1	0x02	analog	417	417	value	int				-50	50	0	code		
+input.2.type_control	in	1	0x02	analog	440	440	value	enum			0=auto,1=rgb,2=ypbpr,3=s_video,4=composite	0	4	0	code		
+input.2.position_x	in	1	0x02	analog	420	420	value	int						0	code		
+input.2.position_y	in	1	0x02	analog	421	421	value	int						0	code		
+input.3.video_detected	in	1	0x03	digital		402		bool_inv						1	code	invert (wire 1 = no video)	
+input.3.sync_detected	in	1	0x03	digital		403		bool						0	code		
+input.3.h_res	in	1	0x03	analog		401		uint	px			0	1920	0	code		
+input.3.v_res	in	1	0x03	analog		402		uint	lines			0	1200	0	code		
+input.3.refresh_rate	in	1	0x03	analog		403		uint	Hz			0		0	code		
+input.3.aspect_ratio	in	1	0x03	analog		404		uint		0.01		0		0	code	16:9 = 1.77	
+input.3.routed	in	1	0x03	digital		410		bool						0	inferred	on = this input is the video source	
+input.3.video_type	in	1	0x03	analog	400	400	value	uint				0		0	code		
+input.3.audio_gain	in	1	0x0d	analog	355	355	value	int	dB	0.1		-100	100	0	inferred		
+input.3.edid	in	1	0x03	serial	206	206		bytes						hex:105 bytes	live	raw EDID block (JOIN-MAP 8.3)	
+input.3.auto_calibrate	in	1	0x03	digital	409	409	pulse	bool						0	code	fb = calibration in progress	
+input.3.brightness	in	1	0x03	analog	405	405	value	int				-50	50	0	code		
+input.3.contrast	in	1	0x03	analog	406	406	value	int				-50	50	0	code		
+input.3.saturation	in	1	0x03	analog	407	407	value	int				-50	50	0	code		
+input.3.hue	in	1	0x03	analog	408	408	value	int				-50	50	0	code		
+input.3.red	in	1	0x03	analog	415	415	value	int				-50	50	0	code		
+input.3.green	in	1	0x03	analog	416	416	value	int				-50	50	0	code		
+input.3.blue	in	1	0x03	analog	417	417	value	int				-50	50	0	code		
+input.3.type_control	in	1	0x03	analog	440	440	value	enum			0=auto,1=rgb,2=ypbpr,3=s_video,4=composite	0	4	0	code		
+input.3.position_x	in	1	0x03	analog	420	420	value	int						0	code		
+input.3.position_y	in	1	0x03	analog	421	421	value	int						0	code		
+input.4.video_detected	in	1	0x04	digital		402		bool_inv						1	code	invert (wire 1 = no video)	
+input.4.sync_detected	in	1	0x04	digital		403		bool						0	code		
+input.4.h_res	in	1	0x04	analog		401		uint	px			0	1920	0	code		
+input.4.v_res	in	1	0x04	analog		402		uint	lines			0	1200	0	code		
+input.4.refresh_rate	in	1	0x04	analog		403		uint	Hz			0		0	code		
+input.4.aspect_ratio	in	1	0x04	analog		404		uint		0.01		0		0	code	16:9 = 1.77	
+input.4.routed	in	1	0x04	digital		410		bool						0	inferred	on = this input is the video source	
+input.4.video_type	in	1	0x04	analog	400	400	value	uint				0		0	code		
+input.4.audio_gain	in	1	0x0d	analog	356	356	value	int	dB	0.1		-100	100	0	inferred		
+input.4.edid	in	1	0x04	serial	206	206		bytes						hex:105 bytes	live	raw EDID block (JOIN-MAP 8.3)	
+input.4.auto_calibrate	in	1	0x04	digital	409	409	pulse	bool						0	code	fb = calibration in progress	
+input.4.brightness	in	1	0x04	analog	405	405	value	int				-50	50	0	code		
+input.4.contrast	in	1	0x04	analog	406	406	value	int				-50	50	0	code		
+input.4.saturation	in	1	0x04	analog	407	407	value	int				-50	50	0	code		
+input.4.hue	in	1	0x04	analog	408	408	value	int				-50	50	0	code		
+input.4.red	in	1	0x04	analog	415	415	value	int				-50	50	0	code		
+input.4.green	in	1	0x04	analog	416	416	value	int				-50	50	0	code		
+input.4.blue	in	1	0x04	analog	417	417	value	int				-50	50	0	code		
+input.4.type_control	in	1	0x04	analog	440	440	value	enum			0=auto,1=rgb,2=ypbpr,3=s_video,4=composite	0	4	0	code		
+input.4.position_x	in	1	0x04	analog	420	420	value	int						0	code		
+input.4.position_y	in	1	0x04	analog	421	421	value	int						0	code		
+input.5.video_detected	in	1	0x05	digital		402		bool_inv						1	code	invert (wire 1 = no video)	
+input.5.sync_detected	in	1	0x05	digital		403		bool						0	code		
+input.5.h_res	in	1	0x05	analog		401		uint	px			0	4096	0	code		
+input.5.v_res	in	1	0x05	analog		402		uint	lines			0	2160	0	code		
+input.5.refresh_rate	in	1	0x05	analog		403		uint	Hz			0		0	code		
+input.5.aspect_ratio	in	1	0x05	analog		404		uint		0.01		0		0	code	16:9 = 1.77	
+input.5.routed	in	1	0x05	digital		410		bool						0	live	on = this input is the video source	
+input.5.video_type	in	1	0x05	analog	400	400	value	uint				0		0	code		
+input.5.audio_gain	in	1	0x0d	analog	357	357	value	int	dB	0.1		-100	100	0	inferred		
+input.5.edid	in	1	0x05	serial	206	206		bytes						hex:105 bytes	live	raw EDID block (JOIN-MAP 8.3)	
+input.5.interlaced	in	1	0x05	digital		404		bool						0	code		
+input.5.hdcp_active	in	1	0x05	digital		405		bool						0	inferred		
+input.5.hdcp_support	in	1	0x05	digital		421	pair:421/422	bool						1	live	on = HDCP advertised	
+input.5.audio_detected	in	1	0x05	digital		529		bool						0	code		
+input.5.audio_format	in	1	0x05	analog		529		enum			0=none,1=pcm,16=lbr,17=hbr	0	17	0	code		
+input.5.audio_channels	in	1	0x05	analog		530		uint	channels			0	8	0	code		
+input.5.3d_status	in	1	0x05	analog		429		enum			0=2d,1=3d	0	1	0	inferred		
+input.5.deep_color	in	1	0x05	analog		409		uint	bits			8	12	8	inferred		
+input.5.cec_error	in	1	0x05	digital		590		bool						0	live		
+input.5.cec_tx	in	1	0x05	serial	280			bytes							live	raw CEC frame	
+input.5.cec_rx	in	1	0x05	serial		281		bytes						""	inferred	raw CEC frame	
+input.6.video_detected	in	1	0x06	digital		402		bool_inv						1	code	invert (wire 1 = no video)	
+input.6.sync_detected	in	1	0x06	digital		403		bool						0	code		
+input.6.h_res	in	1	0x06	analog		401		uint	px			0	4096	0	code		
+input.6.v_res	in	1	0x06	analog		402		uint	lines			0	2160	0	code		
+input.6.refresh_rate	in	1	0x06	analog		403		uint	Hz			0		0	code		
+input.6.aspect_ratio	in	1	0x06	analog		404		uint		0.01		0		0	code	16:9 = 1.77	
+input.6.routed	in	1	0x06	digital		410		bool						0	inferred	on = this input is the video source	
+input.6.video_type	in	1	0x06	analog	400	400	value	uint				0		0	code		
+input.6.audio_gain	in	1	0x0d	analog	358	358	value	int	dB	0.1		-100	100	0	inferred		
+input.6.edid	in	1	0x06	serial	206	206		bytes						hex:105 bytes	live	raw EDID block (JOIN-MAP 8.3)	
+input.6.interlaced	in	1	0x06	digital		404		bool						0	code		
+input.6.hdcp_active	in	1	0x06	digital		405		bool						0	inferred		
+input.6.hdcp_support	in	1	0x06	digital		421	pair:421/422	bool						1	inferred	on = HDCP advertised	
+input.6.audio_detected	in	1	0x06	digital		529		bool						0	code		
+input.6.audio_format	in	1	0x06	analog		529		enum			0=none,1=pcm,16=lbr,17=hbr	0	17	0	code		
+input.6.audio_channels	in	1	0x06	analog		530		uint	channels			0	8	0	code		
+input.6.3d_status	in	1	0x06	analog		429		enum			0=2d,1=3d	0	1	0	inferred		
+input.6.deep_color	in	1	0x06	analog		409		uint	bits			8	12	8	inferred		
+input.6.cec_error	in	1	0x06	digital		590		bool						0	inferred		
+input.6.cec_tx	in	1	0x06	serial	280			bytes							inferred	raw CEC frame	
+input.6.cec_rx	in	1	0x06	serial		281		bytes						""	inferred	raw CEC frame	
+input.7.video_detected	in	1	0x07	digital		402		bool_inv						1	code	invert (wire 1 = no video)	
+input.7.sync_detected	in	1	0x07	digital		403		bool						0	code		
+input.7.h_res	in	1	0x07	analog		401		uint	px			0	4096	0	code		
+input.7.v_res	in	1	0x07	analog		402		uint	lines			0	2160	0	code		
+input.7.refresh_rate	in	1	0x07	analog		403		uint	Hz			0		0	code		
+input.7.aspect_ratio	in	1	0x07	analog		404		uint		0.01		0		0	code	16:9 = 1.77	
+input.7.routed	in	1	0x07	digital		410		bool						0	inferred	on = this input is the video source	
+input.7.video_type	in	1	0x07	analog	400	400	value	uint				0		0	code		
+input.7.audio_gain	in	1	0x0d	analog	359	359	value	int	dB	0.1		-100	100	0	inferred		
+input.7.edid	in	1	0x07	serial	206	206		bytes						hex:105 bytes	live	raw EDID block (JOIN-MAP 8.3)	
+input.7.interlaced	in	1	0x07	digital		404		bool						0	code		
+input.7.hdcp_active	in	1	0x07	digital		405		bool						0	inferred		
+input.7.hdcp_support	in	1	0x07	digital		421	pair:421/422	bool						1	inferred	on = HDCP advertised	
+input.7.audio_detected	in	1	0x07	digital		529		bool						0	code		
+input.7.audio_format	in	1	0x07	analog		529		enum			0=none,1=pcm,16=lbr,17=hbr	0	17	0	code		
+input.7.audio_channels	in	1	0x07	analog		530		uint	channels			0	8	0	code		
+input.7.3d_status	in	1	0x07	analog		429		enum			0=2d,1=3d	0	1	0	inferred		
+input.7.deep_color	in	1	0x07	analog		409		uint	bits			8	12	8	inferred		
+input.7.cec_error	in	1	0x07	digital		590		bool						0	inferred		
+input.7.cec_tx	in	1	0x07	serial	280			bytes							inferred	raw CEC frame	
+input.7.cec_rx	in	1	0x07	serial		281		bytes						""	inferred	raw CEC frame	
+input.8.video_detected	in	1	0x08	digital		402		bool_inv						1	code	invert (wire 1 = no video)	
+input.8.sync_detected	in	1	0x08	digital		403		bool						0	code		
+input.8.h_res	in	1	0x08	analog		401		uint	px			0	4096	0	code		
+input.8.v_res	in	1	0x08	analog		402		uint	lines			0	2160	0	code		
+input.8.refresh_rate	in	1	0x08	analog		403		uint	Hz			0		0	code		
+input.8.aspect_ratio	in	1	0x08	analog		404		uint		0.01		0		0	code	16:9 = 1.77	
+input.8.routed	in	1	0x08	digital		410		bool						0	inferred	on = this input is the video source	
+input.8.video_type	in	1	0x08	analog	400	400	value	uint				0		0	code		
+input.8.audio_gain	in	1	0x0d	analog	360	360	value	int	dB	0.1		-100	100	0	inferred		
+input.8.edid	in	1	0x08	serial	206	206		bytes						hex:105 bytes	live	raw EDID block (JOIN-MAP 8.3)	
+input.8.interlaced	in	1	0x08	digital		404		bool						0	code		
+input.8.hdcp_active	in	1	0x08	digital		405		bool						0	inferred		
+input.8.hdcp_support	in	1	0x08	digital		421	pair:421/422	bool						1	inferred	on = HDCP advertised	
+input.8.audio_detected	in	1	0x08	digital		529		bool						0	code		
+input.8.audio_format	in	1	0x08	analog		529		enum			0=none,1=pcm,16=lbr,17=hbr	0	17	0	code		
+input.8.audio_channels	in	1	0x08	analog		530		uint	channels			0	8	0	code		
+input.8.3d_status	in	1	0x08	analog		429		enum			0=2d,1=3d	0	1	0	inferred		
+input.8.deep_color	in	1	0x08	analog		409		uint	bits			8	12	8	inferred		
+input.8.cec_error	in	1	0x08	digital		590		bool						0	inferred		
+input.8.cec_tx	in	1	0x08	serial	280			bytes							inferred	raw CEC frame	
+input.8.cec_rx	in	1	0x08	serial		281		bytes						""	inferred	raw CEC frame	
+mic.mute	in	1	0x0d	digital		300	pair:300/301	bool						0	live	on fb = 300, off fb = 301	
+mic.phantom_power	in	1	0x0d	digital		302	pair:302/303	bool						0	live	on fb = 302, off fb = 303	
+mic.compressor	in	1	0x0d	digital		304	pair:304/305	bool						0	code	on fb = 304, off fb = 305	
+mic.gate	in	1	0x0d	digital		306	pair:306/307	bool						0	code	on fb = 306, off fb = 307	
+mic.compressor_soft_knee	in	1	0x0d	digital		308	pair:308/309	bool						0	code	on fb = 308, off fb = 309	
+mic.high_pass_filter	in	1	0x0d	digital		310	pair:310/311	bool						0	code	on fb = 310, off fb = 311	
+mic.gain	in	1	0x0d	analog	300	300	value	int	dB	0.1		0	600	0	code		
+mic.compressor_threshold	in	1	0x0d	analog	301	301	value	int	dB	0.1		-800	0	0	code		
+mic.compressor_ratio	in	1	0x0d	analog	302	302	value	uint				1	10	1	code	n:1	
+mic.compressor_attack	in	1	0x0d	analog	303	303	value	uint	ms			1	250	1	code		
+mic.compressor_hold	in	1	0x0d	analog	304	304	value	uint	ms			1	200	1	code		
+mic.compressor_release	in	1	0x0d	analog	305	305	value	uint	ms			1	1000	1	code		
+mic.gate_threshold	in	1	0x0d	analog	306	306	value	int	dB	0.1		-800	0	0	code		
+mic.gate_depth	in	1	0x0d	analog	307	307	value	int	dB	0.1		-800	0	0	code		
+mic.gate_attack	in	1	0x0d	analog	308	308	value	uint	ms			1	250	1	code		
+mic.gate_hold	in	1	0x0d	analog	309	309	value	uint	ms			1	200	1	code		
+mic.gate_release	in	1	0x0d	analog	310	310	value	uint	ms			1	1000	1	code		
+mic.eq_low_freq	in	1	0x0d	analog	311	311	value	uint	Hz					3200	inferred		
+mic.eq_low_gain	in	1	0x0d	analog	312	312	value	int	dB	0.1		-120	120	0	inferred		
+mic.eq_lowmid_freq	in	1	0x0d	analog	313	313	value	uint	Hz					800	inferred		
+mic.eq_lowmid_gain	in	1	0x0d	analog	314	314	value	int	dB	0.1		-120	120	0	inferred		
+mic.eq_highmid_freq	in	1	0x0d	analog	315	315	value	uint	Hz					200	inferred		
+mic.eq_highmid_gain	in	1	0x0d	analog	316	316	value	int	dB	0.1		-120	120	0	inferred		
+mic.eq_high_freq	in	1	0x0d	analog	317	317	value	uint	Hz					50	inferred		
+mic.eq_high_gain	in	1	0x0d	analog	318	318	value	int	dB	0.1		-120	120	0	inferred		
+mic.vu	in	1	0x0d	analog		364		uint				0	8	0	code	0-8	
+mic.clipping	in	1	0x0d	digital		312		bool						0	guess		
+mic.nominal	in	1	0x0d	digital		313		bool						0	guess	-10..-30 dBFS	
+mic.gating	in	1	0x0d	digital		314		bool						0	inferred		
+mic.compressing	in	1	0x0d	digital		315		bool						0	inferred		
+out.analog.master_volume	in	1	0x0d	analog	319	319	value	int	dB	0.1		-800	100	0	live		
+out.analog.min_volume	in	1	0x0d	analog	335	335	value	int	dB	0.1		-800	-400	-800	live		
+out.analog.max_volume	in	1	0x0d	analog	336	336	value	int	dB	0.1		-300	100	100	code		
+out.analog.source_level	in	1	0x0d	analog	320	320	value	int	dB	0.1		-800	100	0	code		
+out.analog.mic_level	in	1	0x0d	analog	321	321	value	int	dB	0.1		-800	100	0	code		
+out.analog.mic_pan	in	1	0x0d	analog	342	342	value	int				-32768	32767	0	code		
+out.analog.source_balance	in	1	0x0d	analog	343	343	value	int				-32768	32767	0	code		
+out.analog.vu	in	1	0x0d	analog		349		uint				0	8	0	code	0-8 (assumed)	
+out.analog.mute	in	1	0x0d	digital		318	pair:318/319	bool						1	live	on fb = 318, off fb = 319	
+out.analog.mic_mute	in	1	0x0d	digital		326	pair:326/327	bool						0	code	on fb = 326, off fb = 327	
+out.analog.source_mute	in	1	0x0d	digital		328	pair:328/329	bool						0	code	on fb = 328, off fb = 329	
+out.analog.master_volume_up	host			digital				bool							code		
+out.analog.master_volume_down	host			digital				bool							code		
+out.analog.mic_level_up	host			digital				bool							code		
+out.analog.mic_level_down	host			digital				bool							code		
+out.analog.source_level_up	host			digital				bool							code		
+out.analog.source_level_down	host			digital				bool							code		
+out.analog.mute_toggle	host			digital				bool							code		
+out.analog.mic_mute_toggle	host			digital				bool							code		
+out.analog.source_mute_toggle	host			digital				bool							code		
+out.analog.startup_volume	host			analog				uint							code		
+out.analog.preset_number	host			analog				uint							code		
+out.analog.save_preset	host			digital				bool							code		
+out.analog.recall_preset	host			digital				bool							code		
+out.analog.recalling_preset	host			digital				bool							code		
+out.analog.preset_ready_pulse	host			digital				bool							code		
+out.analog.mixer_bypassed	unplaced			digital				bool							guess		
+out.digital.master_volume	in	1	0x0d	analog	337	337	value	int	dB	0.1		-800	100	0	live		
+out.digital.min_volume	in	1	0x0d	analog	338	338	value	int	dB	0.1		-800	-400	-800	code		
+out.digital.max_volume	in	1	0x0d	analog	339	339	value	int	dB	0.1		-300	100	100	code		
+out.digital.source_level	in	1	0x0d	analog	340	340	value	int	dB	0.1		-800	100	0	code		
+out.digital.mic_level	in	1	0x0d	analog	341	341	value	int	dB	0.1		-800	100	0	code		
+out.digital.mic_pan	in	1	0x0d	analog	344	344	value	int				-32768	32767	0	code		
+out.digital.source_balance	in	1	0x0d	analog	345	345	value	int				-32768	32767	0	code		
+out.digital.vu	in	1	0x0d	analog		351		uint				0	8	0	code	0-8 (assumed)	
+out.digital.mute	in	1	0x0d	digital		330	pair:330/331	bool						0	code	on fb = 330, off fb = 331	
+out.digital.mic_mute	in	1	0x0d	digital		332	pair:332/333	bool						0	code	on fb = 332, off fb = 333	
+out.digital.source_mute	in	1	0x0d	digital		334	pair:334/335	bool						0	live	on fb = 334, off fb = 335	
+out.digital.master_volume_up	host			digital				bool							code		
+out.digital.master_volume_down	host			digital				bool							code		
+out.digital.mic_level_up	host			digital				bool							code		
+out.digital.mic_level_down	host			digital				bool							code		
+out.digital.source_level_up	host			digital				bool							code		
+out.digital.source_level_down	host			digital				bool							code		
+out.digital.mute_toggle	host			digital				bool							code		
+out.digital.mic_mute_toggle	host			digital				bool							code		
+out.digital.source_mute_toggle	host			digital				bool							code		
+out.digital.startup_volume	host			analog				uint							code		
+out.digital.preset_number	host			analog				uint							code		
+out.digital.save_preset	host			digital				bool							code		
+out.digital.recall_preset	host			digital				bool							code		
+out.digital.recalling_preset	host			digital				bool							code		
+out.digital.preset_ready_pulse	host			digital				bool							code		
+out.digital.mixer_bypassed	unplaced			digital				bool							guess		
+out.analog.mono	in	1	0x0d	digital		324	pair:324/325	bool						0	live	on = mono	
+out.analog.limiter	in	1	0x0d	digital		320	pair:320/321	bool						0	live	on = enabled	
+out.analog.limiter_soft_knee	in	1	0x0d	digital		322	pair:322/323	bool						0	code		
+out.analog.limiter_threshold	in	1	0x0d	analog	322	322	value	int	dB	0.1		-800	0	0	code		
+out.analog.limiter_attack	in	1	0x0d	analog	323	323	value	uint	ms			1	250	1	code		
+out.analog.limiter_release	in	1	0x0d	analog	324	324	value	uint	ms			1	1000	1	code		
+out.analog.limiter_ratio	in	1	0x0d	analog	365	365	value	uint				1	10	1	code	n:1	
+out.analog.bass	in	1	0x0d	analog	346	346	value	int	dB	0.1		-120	120	0	code		
+out.analog.treble	in	1	0x0d	analog	347	347	value	int	dB	0.1		-120	120	0	code		
+out.analog.delay	in	1	0x0d	analog	348	348	value	uint	ms	0.1		0	850	0	code		
+out.analog.bass_up	host			digital				bool							code		
+out.analog.bass_down	host			digital				bool							code		
+out.analog.treble_up	host			digital				bool							code		
+out.analog.treble_down	host			digital				bool							code		
+out.analog.tone_flat	host			digital				bool							code		
+out.analog.geq_31	in	1	0x0d	analog	325	325	value	int	dB	0.1		-120	120	0	inferred		
+out.analog.geq_63	in	1	0x0d	analog	326	326	value	int	dB	0.1		-120	120	0	inferred		
+out.analog.geq_125	in	1	0x0d	analog	327	327	value	int	dB	0.1		-120	120	0	inferred		
+out.analog.geq_250	in	1	0x0d	analog	328	328	value	int	dB	0.1		-120	120	0	inferred		
+out.analog.geq_500	in	1	0x0d	analog	329	329	value	int	dB	0.1		-120	120	0	inferred		
+out.analog.geq_1k	in	1	0x0d	analog	330	330	value	int	dB	0.1		-120	120	0	inferred		
+out.analog.geq_2k	in	1	0x0d	analog	331	331	value	int	dB	0.1		-120	120	0	inferred		
+out.analog.geq_4k	in	1	0x0d	analog	332	332	value	int	dB	0.1		-120	120	0	inferred		
+out.analog.geq_8k	in	1	0x0d	analog	333	333	value	int	dB	0.1		-120	120	0	inferred		
+out.analog.geq_16k	in	1	0x0d	analog	334	334	value	int	dB	0.1		-120	120	0	inferred		
+out.analog.dsp_enable	in	1	0x0d	analog	363	363	value	enum			0=off,1=on	0	1	1	code		
+out.dm.enabled	out	1	0x0b	digital		481	pair:481/482	bool						1	live	on = output on	
+out.dm.force_hdcp	out	1	0x0b	digital		491	pair:491/492	bool						0	live	on = HDCP forced	
+out.dm.interlaced	out	1	0x0b	digital		493		bool							code		
+out.dm.disabled_by_hdcp	out	1	0x0b	digital		480		bool						0	guess		
+out.dm.cec_error	out	1	0x0b	digital		591		bool						0	guess		
+out.dm.source_3d_status	out	1	0x0b	analog		484		enum			0=2d,1=3d	0	1	0	code		
+out.dm.deep_color_mode	out	1	0x0b	analog		477		uint	bits			8	12	8	inferred		
+out.dm.h_res	out	1	0x0b	analog		490		uint	px			0			code		
+out.dm.v_res	out	1	0x0b	analog		491		uint	lines			0			code		
+out.dm.hdcp_state	out	1	0x0b	analog		476		uint						54	inferred		
+out.dm.cec_rx	out	1	0x0b	serial		284		bytes						""	inferred	raw CEC frame	
+out.dm.cec_tx	out	1	0x0b	serial	283			bytes							inferred	raw CEC frame	
+out.dm.display_physical_address	unplaced			serial				text							guess		
+sink.dm.manufacturer	out	1	0x0b	serial		242		text						""	code	text (first byte = flags)	
+sink.dm.name	out	1	0x0b	serial		243		text						""	code	text (first byte = flags)	
+sink.dm.pref_timing	out	1	0x0b	serial		244		text						""	code	text (first byte = flags)	
+sink.dm.serial_number	out	1	0x0b	serial		245		text						""	code	text (first byte = flags)	
+sink.dm.edid	out	1	0x0b	serial		240		bytes						""	code	raw EDID	
+out.hdmi.enabled	out	1	0x0b	digital		681	pair:681/682	bool						1	live	on = output on	
+out.hdmi.force_hdcp	out	1	0x0b	digital		691	pair:691/692	bool						0	live	on = HDCP forced	
+out.hdmi.interlaced	out	1	0x0b	digital		693		bool							code		
+out.hdmi.disabled_by_hdcp	out	1	0x0b	digital		680		bool						0	guess		
+out.hdmi.cec_error	out	1	0x0b	digital		791		bool						0	live		
+out.hdmi.source_3d_status	out	1	0x0b	analog		684		enum			0=2d,1=3d	0	1	0	code		
+out.hdmi.deep_color_mode	out	1	0x0b	analog		677		uint	bits			8	12	8	inferred		
+out.hdmi.h_res	out	1	0x0b	analog		690		uint	px			0			code		
+out.hdmi.v_res	out	1	0x0b	analog		691		uint	lines			0			code		
+out.hdmi.hdcp_state	out	1	0x0b	analog		676		uint						54	inferred		
+out.hdmi.cec_rx	out	1	0x0b	serial		384		bytes						""	inferred	raw CEC frame	
+out.hdmi.cec_tx	out	1	0x0b	serial	383			bytes							live	raw CEC frame	
+out.hdmi.display_physical_address	unplaced			serial				text							guess		
+sink.hdmi.manufacturer	out	1	0x0b	serial		342		text						""	code	text (first byte = flags)	
+sink.hdmi.name	out	1	0x0b	serial		343		text						""	code	text (first byte = flags)	
+sink.hdmi.pref_timing	out	1	0x0b	serial		344		text						""	code	text (first byte = flags)	
+sink.hdmi.serial_number	out	1	0x0b	serial		345		text						""	code	text (first byte = flags)	
+sink.hdmi.edid	out	1	0x0b	serial		340		bytes						""	code	raw EDID	
+out.dm.endpoint_online	in	1	0x00	digital		4		bool							inferred		
+out.dm.edid_select	out	1	0x0b	analog	300	300	value	uint				0		0	code		
+scaler.enabled	in	1	0x0f	analog	501	501	value	enum			0=off,1=on	0	1	1	guess		
+scaler.underscan	in	1	0x0f	analog	493	493	value	enum			0=none,1=2.5pct,2=5pct,3=7.5pct	0	3	0	code		
+scaler.display_mode	in	1	0x0f	analog	494	494	value	enum			0=aspect,1=stretch,2=1:1,3=zoom	0	3	0	code		
+scaler.user_resolution	in	1	0x0f	analog	499	499	value	uint				0	47	0	live	index, 0 = EDID preferred	
+scaler.standby_timeout	in	1	0x0f	analog	519	519	value	enum			0=on,1=5s,2=10s,3=15s,4=30s,5=60s,6=90s	0	6	0	code		
+scaler.wall_mode	in	1	0x0f	analog	495	495	value	uint				0		0	code		
+scaler.convert_3d	in	1	0x0f	analog	496	496	value	uint				0		0	code		
+scaler.test_pattern	in	1	0x0f	analog	497	497	value	uint				0		0	code		
+scaler.bezel	in	1	0x0f	analog	515	515	value	uint				0		0	code		
+scaler.freeze	in	1	0x0f	digital		517	pair:517/518	bool							code		
+scaler.out_h_res	out	1	0x22	analog		401		uint	px			0		1920	inferred		
+scaler.out_v_res	out	1	0x22	analog		402		uint	lines			0		1080	inferred		
+com.*	unplaced			serial				text							guess		
+ir_out.*	unplaced			serial				text							guess		
+ir_in.*	unplaced			serial				text							guess		
+connect_it.*	host			serial				text							code		
+usb_hid.*	host			serial				text							code		
+system.monitor.*	host			analog				uint							code		
+system.control.*	host			analog				uint							code		
+system.info.*	host			serial				text							code		

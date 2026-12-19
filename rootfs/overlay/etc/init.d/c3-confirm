@@ -1,0 +1,20 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# c3-confirm: after the first starts of a slot on try (an update),
+# "c3-update confirm" waits until c3hwd and Node-RED answer and then makes
+# the slot the good slot. If they do not answer in 5 minutes, it reboots,
+# and U-Boot goes back to the good slot after 3 starts. On a good slot it
+# does nothing. Log: /var/log/c3-update.log.
+
+description="Confirm the slot after an update"
+
+depend() {
+	after c3hwd node-red
+}
+
+start() {
+	ebegin "Slot check (c3-update confirm)"
+	( /usr/local/sbin/c3-update confirm >> /var/log/c3-update.log 2>&1 ) > /dev/null 2>&1 &
+	eend 0
+}

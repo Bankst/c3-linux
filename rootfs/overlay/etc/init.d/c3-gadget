@@ -1,0 +1,97 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# c3-gadget: the front USB device port (i.MX53 OTG) as a configfs gadget.
+# One configuration with two functions, so that all host systems work with
+# their own drivers:
+#   CDC NCM (interfaces 0-1): the Ethernet link. Windows 10 and 11, macOS
+#     and Linux have an NCM driver. Windows 10 binds its driver (UsbNcm)
+#     only by the Microsoft OS descriptor with the compatible ID "WINNCM".
+#   CDC ACM (interfaces 2-3): the serial console /dev/ttyGS0 (getty in
+#     /etc/inittab), a COM port on Windows.
+# Windows loads its composite driver only for a device with one
+# configuration.
+# The Ethernet interface is in /run/c3-gadget.net (c3-usbnet gives it an
+# address). The MACs are fixed, so the host keeps one network profile.
+
+description="Front USB port: serial console and Ethernet (configfs gadget)"
+
+G=/sys/kernel/config/usb_gadget/c3
+
+depend() {
+	after sysfs localmount c3-board
+	before c3-usbnet
+}
+
+start() {
+	ebegin "Front USB port gadget"
+	if ! grep -q " /sys/kernel/config " /proc/mounts; then
+		mount -t configfs configfs /sys/kernel/config || { eend 1 "no configfs"; return 1; }
+	fi
+	if [ -d "$G" ]; then
+		eend 0
+		return 0
+	fi
+	udc=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+	[ -n "$udc" ] || { eend 1 "no USB device controller"; return 1; }
+	board=$(cat /run/c3-board 2>/dev/null || echo c3)
+
+	mkdir "$G" && cd "$G" || { eend 1; return 1; }
+	# Linux Foundation "Multifunction Composite Gadget"
+	echo 0x1d6b > idVendor
+	echo 0x0104 > idProduct
+	# A new value for each change of the functions makes Windows read the
+	# descriptors again instead of its cached data (0x0300: NCM).
+	echo 0x0300 > bcdDevice
+	echo 0x0200 > bcdUSB
+	# Composite device with interface association descriptors
+	echo 0xef > bDeviceClass
+	echo 0x02 > bDeviceSubClass
+	echo 0x01 > bDeviceProtocol
+	mkdir strings/0x409
+	echo "c3 Linux" > strings/0x409/manufacturer
+	echo "$board USB console and Ethernet" > strings/0x409/product
+
+	echo 1 > os_desc/use
+	echo 0xcd > os_desc/b_vendor_code
+	echo MSFT100 > os_desc/qw_sign
+
+	mkdir functions/ncm.usb0 functions/acm.gs0
+	echo WINNCM > functions/ncm.usb0/os_desc/interface.ncm/compatible_id
+	echo 02:c3:00:00:00:02 > functions/ncm.usb0/dev_addr
+	echo 02:c3:00:00:00:01 > functions/ncm.usb0/host_addr
+
+	mkdir -p configs/c.1/strings/0x409
+	echo 0xc0 > configs/c.1/bmAttributes	# self powered
+	echo 2 > configs/c.1/MaxPower
+	echo "CDC NCM and serial" > configs/c.1/strings/0x409/configuration
+	ln -s functions/ncm.usb0 configs/c.1/
+	ln -s functions/acm.gs0 configs/c.1/
+	ln -s configs/c.1 os_desc/
+
+	echo "$udc" > UDC || { eend 1 "cannot bind to $udc"; return 1; }
+	cat functions/ncm.usb0/ifname > /run/c3-gadget.net
+	eend 0
+	einfo "Ethernet: $(tr '\n' ' ' < /run/c3-gadget.net)"
+}
+
+# Remove the gadget completely, so that a start makes it again with the
+# current layout.
+stop() {
+	ebegin "Front USB port gadget off"
+	[ -d "$G" ] || { eend 0; return 0; }
+	echo "" > "$G/UDC" 2>/dev/null
+	rm -f "$G"/os_desc/c.*
+	for c in "$G"/configs/*; do
+		[ -d "$c" ] || continue
+		for f in "$c"/*; do
+			[ -L "$f" ] && rm "$f"
+		done
+		rmdir "$c"/strings/* 2>/dev/null
+		rmdir "$c"
+	done
+	rmdir "$G"/functions/* "$G"/strings/* 2>/dev/null
+	rmdir "$G"
+	eend $?
+	rm -f /run/c3-gadget.net
+}

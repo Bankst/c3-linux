@@ -1,0 +1,58 @@
+name	mcu	pipe	id	kind	join_ctl	join_fb	ctl_mode	type	unit	factor	values	min	max	idle	confidence	note	alias
+# CP3 family named signals for c3hwd (signal table v2, columns as joinmap-dmps3.tsv): the relays and the versiports of the s3-cp3 I/O processor (mcu iop, pipe 2: relays ID 0x05, versiports ID 0x04, c3hwd iop.rs). Signals with no feedback keep the last value set (c3hwd). c3hwd sets the versiport setup (mode, pull-up, hysteresis) again after a restart of the I/O processor. The relays and the outputs open at that restart.
+relay.1	iop	2	0x05	digital	0		level	bool							live	true = closed. No feedback: the value is the last value set	
+relay.2	iop	2	0x05	digital	1		level	bool							live	true = closed. No feedback: the value is the last value set	
+relay.3	iop	2	0x05	digital	2		level	bool							live	true = closed. No feedback: the value is the last value set	
+relay.4	iop	2	0x05	digital	3		level	bool							live	true = closed. No feedback: the value is the last value set	
+relay.5	iop	2	0x05	digital	4		level	bool							live	true = closed. No feedback: the value is the last value set	
+relay.6	iop	2	0x05	digital	5		level	bool							live	true = closed. No feedback: the value is the last value set	
+relay.7	iop	2	0x05	digital	6		level	bool							live	true = closed. No feedback: the value is the last value set	
+relay.8	iop	2	0x05	digital	7		level	bool							live	true = closed. No feedback: the value is the last value set	
+versiport.1.mode	iop	2	0x04	analog	0x80		value	enum			0=din,1=dout,2=ain				live	din = digital in, dout = digital out, ain = analog in	
+versiport.1.pullup	iop	2	0x04	digital	0x20		level	bool_inv							live	the pull-up of a digital input (the wire join is pull-up off)	
+versiport.1.hysteresis	iop	2	0x04	analog	0x40		value	uint							inferred	the change that an analog input reports	
+versiport.1.output	iop	2	0x04	digital	0		level	bool							inferred	mode dout	
+versiport.1.digital	iop	2	0x04	digital		0x60		bool							live	mode din: true = on (input on ground with the pull-up). Reports on a change	
+versiport.1.analog	iop	2	0x04	analog		0x60		uint							inferred	mode ain: the ADC value (scale not known yet)	
+versiport.2.mode	iop	2	0x04	analog	0x81		value	enum			0=din,1=dout,2=ain				live	din = digital in, dout = digital out, ain = analog in	
+versiport.2.pullup	iop	2	0x04	digital	0x21		level	bool_inv							live	the pull-up of a digital input (the wire join is pull-up off)	
+versiport.2.hysteresis	iop	2	0x04	analog	0x41		value	uint							inferred	the change that an analog input reports	
+versiport.2.output	iop	2	0x04	digital	1		level	bool							inferred	mode dout	
+versiport.2.digital	iop	2	0x04	digital		0x61		bool							live	mode din: true = on (input on ground with the pull-up). Reports on a change	
+versiport.2.analog	iop	2	0x04	analog		0x61		uint							inferred	mode ain: the ADC value (scale not known yet)	
+versiport.3.mode	iop	2	0x04	analog	0x82		value	enum			0=din,1=dout,2=ain				live	din = digital in, dout = digital out, ain = analog in	
+versiport.3.pullup	iop	2	0x04	digital	0x22		level	bool_inv							live	the pull-up of a digital input (the wire join is pull-up off)	
+versiport.3.hysteresis	iop	2	0x04	analog	0x42		value	uint							inferred	the change that an analog input reports	
+versiport.3.output	iop	2	0x04	digital	2		level	bool							inferred	mode dout	
+versiport.3.digital	iop	2	0x04	digital		0x62		bool							live	mode din: true = on (input on ground with the pull-up). Reports on a change	
+versiport.3.analog	iop	2	0x04	analog		0x62		uint							inferred	mode ain: the ADC value (scale not known yet)	
+versiport.4.mode	iop	2	0x04	analog	0x83		value	enum			0=din,1=dout,2=ain				live	din = digital in, dout = digital out, ain = analog in	
+versiport.4.pullup	iop	2	0x04	digital	0x23		level	bool_inv							live	the pull-up of a digital input (the wire join is pull-up off)	
+versiport.4.hysteresis	iop	2	0x04	analog	0x43		value	uint							inferred	the change that an analog input reports	
+versiport.4.output	iop	2	0x04	digital	3		level	bool							inferred	mode dout	
+versiport.4.digital	iop	2	0x04	digital		0x63		bool							live	mode din: true = on (input on ground with the pull-up). Reports on a change	
+versiport.4.analog	iop	2	0x04	analog		0x63		uint							inferred	mode ain: the ADC value (scale not known yet)	
+versiport.5.mode	iop	2	0x04	analog	0x84		value	enum			0=din,1=dout,2=ain				live	din = digital in, dout = digital out, ain = analog in	
+versiport.5.pullup	iop	2	0x04	digital	0x24		level	bool_inv							live	the pull-up of a digital input (the wire join is pull-up off)	
+versiport.5.hysteresis	iop	2	0x04	analog	0x44		value	uint							inferred	the change that an analog input reports	
+versiport.5.output	iop	2	0x04	digital	4		level	bool							inferred	mode dout	
+versiport.5.digital	iop	2	0x04	digital		0x64		bool							live	mode din: true = on (input on ground with the pull-up). Reports on a change	
+versiport.5.analog	iop	2	0x04	analog		0x64		uint							inferred	mode ain: the ADC value (scale not known yet)	
+versiport.6.mode	iop	2	0x04	analog	0x85		value	enum			0=din,1=dout,2=ain				live	din = digital in, dout = digital out, ain = analog in	
+versiport.6.pullup	iop	2	0x04	digital	0x25		level	bool_inv							live	the pull-up of a digital input (the wire join is pull-up off)	
+versiport.6.hysteresis	iop	2	0x04	analog	0x45		value	uint							inferred	the change that an analog input reports	
+versiport.6.output	iop	2	0x04	digital	5		level	bool							inferred	mode dout	
+versiport.6.digital	iop	2	0x04	digital		0x65		bool							live	mode din: true = on (input on ground with the pull-up). Reports on a change	
+versiport.6.analog	iop	2	0x04	analog		0x65		uint							inferred	mode ain: the ADC value (scale not known yet)	
+versiport.7.mode	iop	2	0x04	analog	0x86		value	enum			0=din,1=dout,2=ain				live	din = digital in, dout = digital out, ain = analog in	
+versiport.7.pullup	iop	2	0x04	digital	0x26		level	bool_inv							live	the pull-up of a digital input (the wire join is pull-up off)	
+versiport.7.hysteresis	iop	2	0x04	analog	0x46		value	uint							inferred	the change that an analog input reports	
+versiport.7.output	iop	2	0x04	digital	6		level	bool							inferred	mode dout	
+versiport.7.digital	iop	2	0x04	digital		0x66		bool							live	mode din: true = on (input on ground with the pull-up). Reports on a change	
+versiport.7.analog	iop	2	0x04	analog		0x66		uint							inferred	mode ain: the ADC value (scale not known yet)	
+versiport.8.mode	iop	2	0x04	analog	0x87		value	enum			0=din,1=dout,2=ain				live	din = digital in, dout = digital out, ain = analog in	
+versiport.8.pullup	iop	2	0x04	digital	0x27		level	bool_inv							live	the pull-up of a digital input (the wire join is pull-up off)	
+versiport.8.hysteresis	iop	2	0x04	analog	0x47		value	uint							inferred	the change that an analog input reports	
+versiport.8.output	iop	2	0x04	digital	7		level	bool							inferred	mode dout	
+versiport.8.digital	iop	2	0x04	digital		0x67		bool							live	mode din: true = on (input on ground with the pull-up). Reports on a change	
+versiport.8.analog	iop	2	0x04	analog		0x67		uint							inferred	mode ain: the ADC value (scale not known yet)	

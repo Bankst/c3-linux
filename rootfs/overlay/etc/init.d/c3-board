@@ -1,0 +1,65 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# c3-board: one card image serves several Crestron i.MX53 units. U-Boot
+# gives Linux the device tree of the board. Its compatible list goes from
+# the model to its family, for example "crestron,dmps3-4k-150-c",
+# "crestron,dmps3-4k-100-c", "crestron,dmps3". This service:
+#   - writes the family to /run/c3-board (dmps3, cp3n, cp3 or c3) and the
+#     model (the first Crestron entry) to /run/c3-model,
+#   - writes /run/c3-new when the image does not know the model or the
+#     CP3 BaseBoardId that U-Boot found (c3-report then writes a report),
+#   - sets the host name to the family name when /etc/hostname still
+#     holds a default name.
+# The Node-RED flow templates of the boards are examples of
+# node-red-contrib-c3 (Import > Examples). This service installs no flows.
+
+description="Crestron board name and default host name"
+
+# The models that the image knows. Another model runs with the code of
+# its family.
+KNOWN_MODELS="dmps3-4k-100-c cp3n"
+# The CP3 family BaseBoardIds that U-Boot knows (c3.base_board_id, hex)
+KNOWN_CP3_IDS="f3"
+
+depend() {
+	before hostname node-red
+	after localmount
+}
+
+start() {
+	list=$(tr '\0' ' ' < /proc/device-tree/compatible 2>/dev/null)
+	model= n=
+	for c in $list; do
+		e=${c#crestron,}
+		[ "$e" != "$c" ] || continue
+		[ -n "$model" ] || model=$e
+		[ -n "$n" ] || case "$e" in dmps3|cp3n|cp3) n=$e ;; esac
+	done
+	# An older device tree has only the model entry.
+	[ -n "$n" ] || case "$model" in
+	dmps3*) n=dmps3 ;;
+	cp3n*) n=cp3n ;;
+	cp3*) n=cp3 ;;
+	*) n=c3 ;;
+	esac
+	new=
+	case " $KNOWN_MODELS " in *" $model "*) ;; *) new="model ${model:-?}" ;; esac
+	id=$(sed -n 's/.*c3\.base_board_id=\([0-9a-fA-F]*\).*/\1/p' /proc/cmdline)
+	case "$n" in cp3*)
+		case " $KNOWN_CP3_IDS " in *" $id "*) ;; *) new="${new:+$new, }CP3 BaseBoardId ${id:-?}" ;; esac
+	esac
+	ebegin "Board: $(tr -d '\0' < /proc/device-tree/model 2>/dev/null) (family $n, model ${model:-?}${new:+, new: $new})"
+	echo "$n" > /run/c3-board
+	echo "$model" > /run/c3-model
+	if [ -n "$new" ]; then echo "$new" > /run/c3-new; else rm -f /run/c3-new; fi
+	h=$(cat /etc/hostname 2>/dev/null)
+	case "$h" in
+	""|c3|dmps3|cp3|cp3n) [ "$h" = "$n" ] || { echo "$n" > /etc/hostname; h=$n; } ;;
+	esac
+	# The host name resolves to the loopback address.
+	if ! grep -q "^127\.0\.0\.1[[:space:]]$h[[:space:]]" /etc/hosts 2>/dev/null; then
+		{ printf '127.0.0.1\t%s localhost\n' "$h"; grep -v '^127\.0\.0\.1[[:space:]]' /etc/hosts 2>/dev/null; } > /etc/hosts.new && mv /etc/hosts.new /etc/hosts
+	fi
+	eend 0
+}

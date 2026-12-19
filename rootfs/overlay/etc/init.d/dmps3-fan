@@ -1,0 +1,71 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# DMPS3 fans: put the LM63 (I2C3 0x4c, lm63 hwmon driver) into automatic
+# mode with a temperature lookup table, so the chip controls the fans by
+# itself, also when no program runs.
+#
+# The setup copies the fan setup of the stock firmware:
+# - reg 0x4d = 7: 360 kHz / (2 x 7) = 25.7 kHz PWM (not audible, the chip
+#   default 23 gives 7.8 kHz, which whines), 14 PWM steps.
+# - reg 0x4b = 0x1f (spin-up), reg 0xbf = 0x06, reg 0x03 bit 2 (tach input).
+# - reg 0x4a = 0x13 in automatic mode (0x33 while programming): polarity bit
+#   4 set (the board inverts the PWM, so a higher PWM value runs the fans
+#   faster) and the tach bits 1:0 of the stock value 0x33.
+# - Lookup table on the remote temperature (temp2), from the steady state of
+#   the stock PI loop (set point 40 degC): 50 % up to 43 degC, then steps
+#   8, 10, 12 of 14 at 44, 45, 46 degC and 100 % from 47 degC. Stock uses
+#   the highest of four sensors and its integral term reaches full speed
+#   slowly above the set point. The chip table follows only the remote
+#   sensor. Hysteresis 4 degC (chip default).
+
+description="DMPS3 fan control (LM63 lookup table)"
+
+# temperature degC : PWM 0..255 (step / 14 x 255)
+LUT="0:128 44:146 45:182 46:219 47:255 48:255 49:255 50:255"
+
+depend() {
+	after localmount
+}
+
+lm63_dir() {
+	for h in /sys/class/hwmon/hwmon*; do
+		[ "$(cat "$h/name" 2>/dev/null)" = lm63 ] && { echo "$h"; return 0; }
+	done
+	return 1
+}
+
+start() {
+	# Only on a DMPS3 (one image serves several boards).
+	grep -q "crestron,dmps3" /proc/device-tree/compatible 2>/dev/null || { einfo "Not a DMPS3, skipped"; return 0; }
+	ebegin "Programming the LM63 fan lookup table"
+	H=$(lm63_dir) || { eend 1 "no lm63 hwmon device"; return 1; }
+	# Manual mode first: the driver writes the table only in manual mode.
+	echo 1 > "$H/pwm1_enable" || { eend 1; return 1; }
+	i2cset -f -y 2 0x4c 0x4d 0x07 || { eend 1; return 1; }
+	i2cset -f -y 2 0x4c 0x4b 0x1f || { eend 1; return 1; }
+	i2cset -f -y 2 0x4c 0xbf 0x06 || { eend 1; return 1; }
+	c3=$(i2cget -f -y 2 0x4c 0x03) || { eend 1; return 1; }
+	i2cset -f -y 2 0x4c 0x03 $(( c3 | 0x04 )) || { eend 1; return 1; }
+	i2cset -f -y 2 0x4c 0x4a 0x33 || { eend 1; return 1; }
+	cat "$H/temp2_input" > /dev/null	# refresh the cached frequency
+	n=1
+	for e in $LUT; do
+		t=${e%%:*}
+		p=${e##*:}
+		echo $(( t * 1000 )) > "$H/pwm1_auto_point${n}_temp" || { eend 1; return 1; }
+		echo "$p" > "$H/pwm1_auto_point${n}_pwm" || { eend 1; return 1; }
+		n=$(( n + 1 ))
+	done
+	echo 2 > "$H/pwm1_enable" || { eend 1 "the driver refused the automatic mode"; return 1; }
+	# Node-RED (group nodered) may switch the mode and set a manual speed.
+	if grep -q "^nodered:" /etc/group; then
+		chgrp nodered "$H/pwm1" "$H/pwm1_enable" && chmod g+w "$H/pwm1" "$H/pwm1_enable"
+	fi
+	eend 0
+}
+
+stop() {
+	# Leave the chip in automatic mode: it keeps the fans safe on its own.
+	return 0
+}

@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""c3-router: the control link to the router module of a CP3N (and other
+3-Series units with a router: PRO3, AV3).
+
+The router gives the CPU its address (eth0, DHCP) and owns the LAN port.
+It asks the LAN for an address only while a client holds TCP 41801 open
+after "SET LINK UP". This daemon:
+  - answers the TFTP request of the router at once ("file not found"),
+    so the router does not wait about 100 s for saved leases,
+  - connects, answers CARPE with DIEM, sets the router clock (UTC), adds
+    the port forwards to the CPU,
+    sends SET LINK UP and keeps the link open,
+  - writes the LAN address of the router to /run/c3-router.lan,
+  - passes read-only GET commands from local programs through
+    /run/c3-router.sock (one line in, the reply line out),
+  - connects again when the link drops,
+  - gives eth0 the CPU MAC that the router knows (GET MAC IMX) when eth0
+    has a random MAC (c3-mac), because only that MAC gets the reserved
+    address 172.22.0.1.
+Only runtime commands are sent. Nothing changes the stored router settings.
+"""
+import os
+import queue
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+ROUTER = ("172.22.0.2", 41801)
+CPU = "172.22.0.1"
+# LAN side port -> CPU port (TCP)
+FORWARDS = [(22, 22), (2222, 2222), (1880, 1880)]
+STATE = "/run/c3-router.lan"
+SOCK = "/run/c3-router.sock"
+MAC_FILE = "/etc/c3-mac"
+MAC_TOOL = "/usr/local/sbin/c3-mac"
+# Read-only commands that local programs may send (no shell characters:
+# the router runs some GET keys through a shell script).
+GET_OK = re.compile(r"^GET [A-Z0-9_]+( [A-Za-z0-9_.]+)*$")
+
+
+def log(*a):
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), *a, flush=True)
+
+
+def tftp_refuser():
+    """Answer every TFTP read request with error 1 (file not found)."""
+    while True:
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind((CPU, 69))
+            while True:
+                data, peer = s.recvfrom(1024)
+                if data[:2] == b"\x00\x01":
+                    s.sendto(b"\x00\x05\x00\x01File not found\x00", peer)
+        except OSError as e:
+            log("tftp:", e)
+            time.sleep(10)
+
+
+class Link:
+    """One control connection. A reader thread splits the lines: ASYNC
+    lines are logged and update the state, other lines are command replies
+    (one per command, in order)."""
+
+    def __init__(self):
+        self.s = None
+        self.buf = b""
+        self.replies = queue.Queue()
+        self.lock = threading.Lock()
+        self.alive = False
+
+    def line(self, timeout):
+        end = time.time() + timeout
+        while b"\n" not in self.buf:
+            left = end - time.time()
+            if left <= 0:
+                return None
+            self.s.settimeout(left)
+            try:
+                d = self.s.recv(4096)
+            except socket.timeout:
+                return None
+            if not d:
+                raise ConnectionError("closed by the router")
+            self.buf += d
+        l, self.buf = self.buf.split(b"\n", 1)
+        return l.decode(errors="replace").strip()
+
+    def async_line(self, l):
+        log("<", l)
+        if l.startswith("ASYNC GET IP_ADDRESS ") and "ERROR" not in l:
+            ip = l.split()[-1]
+            with open(STATE + ".tmp", "w") as f:
+                f.write(ip + "\n")
+            os.replace(STATE + ".tmp", STATE)
+            log("LAN address", ip)
+
+    def reader(self):
+        try:
+            while True:
+                l = self.line(3600)
+                if l is None:
+                    continue
+                if l.startswith("ASYNC "):
+                    self.async_line(l)
+                else:
+                    self.replies.put(l)
+        except (OSError, ConnectionError) as e:
+            log("link:", e)
+        self.alive = False
+        self.replies.put(None)
+
+    def cmd(self, c, timeout=30, quiet=False):
+        """Sends one command and returns its reply line."""
+        with self.lock:
+            if not self.alive:
+                raise ConnectionError("no link to the router")
+            if not quiet:
+                log(">", c)
+            self.s.sendall(c.encode() + b"\n")
+            try:
+                r = self.replies.get(timeout=timeout)
+            except queue.Empty:
+                raise TimeoutError("no reply to " + c)
+            if r is None:
+                raise ConnectionError("closed by the router")
+            if not quiet:
+                log("<", r)
+            return r
+
+    def run(self):
+        self.s = socket.create_connection(ROUTER, 10)
+        self.s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        self.buf = b""
+        if self.line(10) != "CARPE":
+            raise ConnectionError("no CARPE")
+        self.s.sendall(b"DIEM\n")
+        # The router lists its state, then runs its connect script (TFTP).
+        while True:
+            l = self.line(150)
+            if l is None:
+                break
+            self.async_line(l)
+            if l.startswith("ASYNC TFTP_DEL"):
+                break
+        self.alive = True
+        t = threading.Thread(target=self.reader, daemon=True)
+        t.start()
+        # The router has no clock of its own. Stock sends the time at each
+        # connect (runtime only). Send UTC when the CPU clock is set (RTC/NTP).
+        if time.gmtime().tm_year >= 2024:
+            self.cmd(time.strftime("SET DATETIME %Y-%m-%dT%H:%M:%S", time.gmtime()))
+        if cpu_mac(self):
+            self.s.close()
+            raise ConnectionError("eth0 has a new MAC, connect again")
+        for ext, port in FORWARDS:
+            r = self.cmd("SET PORT DEFER 0 TCP %d %s %d" % (ext, CPU, port))
+            if "ERROR" in r and "already" not in r:
+                log("forward", ext, "failed")
+        self.cmd("SET PORT COMMIT")
+        self.cmd("SET LINK UP")
+        t.join()
+
+
+def cpu_mac(link):
+    """Returns True when eth0 got a new MAC (connect again)."""
+    r = link.cmd("GET MAC IMX")
+    h = re.sub(r"[^0-9a-f]", "", r.split()[-1].lower()) if r.startswith("GET MAC ") else ""
+    if len(h) != 12:
+        log("no CPU MAC from the router:", r)
+        return False
+    imx = ":".join(h[i:i + 2] for i in range(0, 12, 2))
+    try:
+        with open("/sys/class/net/eth0/address") as f:
+            cur = f.read().strip()
+    except OSError:
+        return False
+    if cur == imx:
+        return False
+    try:
+        with open(MAC_FILE) as f:
+            random_mac = "# random" in f.read()
+    except OSError:
+        random_mac = False
+    if not random_mac:
+        log("eth0 MAC", cur, "is not the CPU MAC of the router", imx,
+            "(no address 172.22.0.1). It is not random, so it stays")
+        return False
+    log("eth0 MAC", cur, "is random: use the CPU MAC of the router", imx)
+    env = dict(os.environ, C3_MAC_NOTE="the CPU MAC of the router module (GET MAC IMX)")
+    subprocess.run([MAC_TOOL, "set", imx, "now"], env=env, timeout=180)
+    return True
+
+
+# The link in use, for the local query socket.
+LINK = None
+
+
+def query_server():
+    """Local socket: one read-only command line in, the reply line out.
+    Only GET commands pass, so local programs cannot change the router."""
+    try:
+        os.unlink(SOCK)
+    except OSError:
+        pass
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(SOCK)
+    os.chmod(SOCK, 0o660)
+    try:
+        import grp
+        os.chown(SOCK, 0, grp.getgrnam("nodered").gr_gid)
+    except (KeyError, OSError):
+        pass
+    srv.listen(4)
+    while True:
+        c, _ = srv.accept()
+        threading.Thread(target=serve_one, args=(c,), daemon=True).start()
+
+
+def serve_one(c):
+    try:
+        c.settimeout(10)
+        f = c.makefile("rwb", buffering=0)
+        for raw in f:
+            q = raw.decode(errors="replace").strip()
+            if not q:
+                continue
+            if not GET_OK.match(q):
+                r = "ERROR: only GET commands (letters, digits, spaces)"
+            elif LINK is None or not LINK.alive:
+                r = "ERROR: no link to the router"
+            else:
+                try:
+                    r = LINK.cmd(q, quiet=True)
+                except (OSError, ConnectionError, TimeoutError) as e:
+                    r = "ERROR: %s" % e
+            f.write(r.encode() + b"\n")
+    except OSError:
+        pass
+    finally:
+        c.close()
+
+
+def main():
+    global LINK
+    threading.Thread(target=tftp_refuser, daemon=True).start()
+    threading.Thread(target=query_server, daemon=True).start()
+    while True:
+        try:
+            LINK = Link()
+            LINK.run()
+        except (OSError, ConnectionError, TimeoutError) as e:
+            log("link:", e)
+        try:
+            os.unlink(STATE)
+        except OSError:
+            pass
+        time.sleep(5)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

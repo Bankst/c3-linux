@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Minimal DHCP server for the USB gadget link.
+
+  c3-usbnet-dhcpd [<interface>]   (default usb0)
+
+It gives the host on the cable HOST_IP, with no router and no DNS option,
+so the host keeps its own default route. The unit is SERVER_IP. A REQUEST
+for another address (an old lease) gets a NAK, so the host starts again
+with a DISCOVER. Used by c3-usbnet: SSH over the front USB port when the
+unit is not on the LAN.
+"""
+import socket
+import struct
+import sys
+
+SERVER_IP = "192.168.7.1"
+HOST_IP = "192.168.7.2"
+MASK = "255.255.255.0"
+LEASE = 86400
+MAGIC = b"\x63\x82\x53\x63"
+
+
+def options(data):
+    out = {}
+    i = 240
+    while i < len(data):
+        code = data[i]
+        if code == 255:
+            break
+        if code == 0:
+            i += 1
+            continue
+        n = data[i + 1]
+        out[code] = data[i + 2:i + 2 + n]
+        i += 2 + n
+    return out
+
+
+def reply(req, msg_type):
+    xid = req[4:8]
+    flags = req[10:12]
+    chaddr = req[28:44]
+    p = struct.pack("!BBBB", 2, 1, 6, 0) + xid + b"\0\0" + flags
+    nak = msg_type == 6
+    yiaddr = b"\0" * 4 if nak else socket.inet_aton(HOST_IP)
+    p += b"\0" * 4 + yiaddr + socket.inet_aton(SERVER_IP) + b"\0" * 4
+    p += chaddr + b"\0" * 192 + MAGIC
+    p += bytes([53, 1, msg_type])
+    p += bytes([54, 4]) + socket.inet_aton(SERVER_IP)
+    if not nak:
+        p += bytes([51, 4]) + struct.pack("!I", LEASE)
+        p += bytes([1, 4]) + socket.inet_aton(MASK)
+    p += b"\xff"
+    return p
+
+
+def serve(iface):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, iface.encode())
+    s.bind(("0.0.0.0", 67))
+    while True:
+        data, _ = s.recvfrom(2048)
+        if len(data) < 240 or data[0] != 1 or data[236:240] != MAGIC:
+            continue
+        opts = options(data)
+        t = opts.get(53, b"\0")[0]
+        if t == 1:      # DISCOVER -> OFFER
+            s.sendto(reply(data, 2), ("255.255.255.255", 68))
+        elif t == 3:    # REQUEST -> ACK, or NAK for another address (an old lease)
+            want = opts.get(50) or data[12:16]
+            ok = want in (socket.inet_aton(HOST_IP), b"\0\0\0\0")
+            s.sendto(reply(data, 5 if ok else 6), ("255.255.255.255", 68))
+
+
+def main():
+    serve(sys.argv[1] if len(sys.argv) > 1 else "usb0")
+
+
+if __name__ == "__main__":
+    main()

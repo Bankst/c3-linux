@@ -1,0 +1,38 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# DMPS3 LAN9500 USB Ethernet (USB hub port 5, smsc95xx driver). Its reset
+# line is bit 0 of port 2 of the PCA9698 I/O expander (I2C3 0x27, output
+# register 0x0A, "MEZZ_USB_ETH_CONT_RST_N", active low). Stock pulses it
+# low for 1 s and then sets it high. The interface comes up without an
+# address. Configure it in /etc/network/interfaces when it is needed.
+
+description="DMPS3 LAN9500 USB Ethernet (reset release)"
+
+BUS=2
+ADDR=0x27
+REG=0x0a
+
+depend() {
+	after localmount
+	before net
+}
+
+start() {
+	# Only on a DMPS3 (one image serves several boards).
+	grep -q "crestron,dmps3" /proc/device-tree/compatible 2>/dev/null || { einfo "Not a DMPS3, skipped"; return 0; }
+	ebegin "Releasing the LAN9500 reset"
+	v=$(i2cget -y $BUS $ADDR $REG) || { eend 1 "cannot read the expander"; return 1; }
+	i2cset -y $BUS $ADDR $REG $(( v & ~0x01 ))
+	sleep 1
+	i2cset -y $BUS $ADDR $REG $(( (v & ~0x01) | 0x01 ))
+	eend $?
+}
+
+stop() {
+	# Only on a DMPS3 (one image serves several boards).
+	grep -q "crestron,dmps3" /proc/device-tree/compatible 2>/dev/null || { einfo "Not a DMPS3, skipped"; return 0; }
+	ebegin "Holding the LAN9500 in reset"
+	v=$(i2cget -y $BUS $ADDR $REG) && i2cset -y $BUS $ADDR $REG $(( v & ~0x01 ))
+	eend $?
+}

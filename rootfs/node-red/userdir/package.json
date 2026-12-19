@@ -1,0 +1,10 @@
+{
+  "name": "c3-node-red-userdir",
+  "private": true,
+  "description": "The Node-RED user directory of the card image (/var/lib/node-red)",
+  "license": "GPL-2.0-or-later",
+  "dependencies": {
+    "@flowfuse/node-red-dashboard": "1.39.0",
+    "node-red-contrib-c3": "file:../../../usr/local/lib/node-red-contrib-c3"
+  }
+}

@@ -1,0 +1,56 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# c3-report: on a board that the image does not know (c3-board writes
+# /run/c3-new), write a status report to the boot partition, 60 s after
+# the start, so that the card can be read on a PC when the unit has no
+# console and no network yet. The report: /boot/c3-report-<model>.txt,
+# with the U-Boot console record of the card.
+
+description="Status report on the boot partition (new boards)"
+
+depend() {
+	after c3-board localmount
+}
+
+report() {
+	echo "== $(date) $(uname -a)"
+	echo "== model: $(tr -d '\0' < /proc/device-tree/model)"
+	echo "== new: $(cat /run/c3-new 2>/dev/null)"
+	echo "== compatible: $(tr '\0' ' ' < /proc/device-tree/compatible)"
+	echo "== cmdline: $(cat /proc/cmdline)"
+	echo "== uptime"; cat /proc/uptime
+	echo "== ip"; ip addr 2>&1; ip route 2>&1
+	echo "== resolv.conf"; cat /etc/resolv.conf 2>&1
+	echo "== lsusb"; lsusb 2>&1
+	echo "== usb devices"
+	for d in /sys/bus/usb/devices/*; do
+		[ -f "$d/idVendor" ] && echo "$(basename "$d") $(cat "$d/idVendor"):$(cat "$d/idProduct") $(cat "$d/product" 2>/dev/null)"
+	done
+	echo "== tty"; ls /dev/ttyUSB* /dev/ttyACM* /dev/ttyGS* 2>&1
+	echo "== i2c"; for b in 0 1 2; do echo "bus $b"; i2cdetect -y -r "$b" 2>&1; done
+	echo "== expander 0x74"; for r in 0 1 2 3 6 7; do printf 'reg %d = %s\n' "$r" "$(i2cget -f -y 2 0x74 "$r" 2>&1)"; done
+	echo "== gpio"; cat /sys/kernel/debug/gpio 2>/dev/null || ls /sys/class/gpio
+	echo "== leds"; ls /sys/class/leds
+	echo "== input"; cat /proc/bus/input/devices
+	echo "== hwmon"; for h in /sys/class/hwmon/*; do echo "$h $(cat "$h/name")"; done
+	echo "== services"; rc-status -a 2>&1
+	echo "== c3hwd.log"; tail -n 50 /var/log/c3hwd.log 2>&1
+	echo "== dmesg"; dmesg
+	echo "== U-Boot (card LBA 0x1000)"
+	dd if=/dev/mmcblk0 bs=512 skip=4096 count=2048 2>/dev/null | tr -d '\000'
+}
+
+start() {
+	[ -f /run/c3-new ] || return 0
+	ebegin "Status report to /boot in 60 s ($(cat /run/c3-new))"
+	(
+		sleep 60
+		mount -t debugfs none /sys/kernel/debug 2>/dev/null
+		m=$(cat /run/c3-model 2>/dev/null)
+		# /boot is read-only (power cuts): read-write only for the write.
+		mount -o remount,rw /boot &&
+			{ report > "/boot/c3-report-${m:-c3}.txt" 2>&1; sync; mount -o remount,ro /boot; }
+	) > /dev/null 2>&1 &
+	eend 0
+}

@@ -1,0 +1,9 @@
+{
+  "name": "c3-node-red-runtime",
+  "private": true,
+  "description": "The Node-RED runtime of the card image (installed in /usr/local/lib)",
+  "license": "GPL-2.0-or-later",
+  "dependencies": {
+    "node-red": "5.0.10"
+  }
+}

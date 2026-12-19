@@ -1,0 +1,12 @@
+# /etc/inittab of the c3-linux root file system (busybox init and OpenRC)
+::sysinit:/sbin/openrc sysinit
+::sysinit:/sbin/openrc boot
+::wait:/sbin/openrc default
+
+# The UART1 console of the CPU module
+ttymxc0::respawn:/sbin/getty -L 115200 ttymxc0 vt100
+# The serial console of the front USB device port (c3-gadget)
+ttyGS0::respawn:/sbin/getty -L 115200 ttyGS0 vt100
+
+::ctrlaltdel:/sbin/reboot
+::shutdown:/sbin/openrc shutdown

@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# c3-mac: applies the MAC of eth0 from /etc/c3-mac before networking
+# starts (see /usr/local/sbin/c3-mac).
+
+description="MAC address of eth0"
+
+depend() {
+	before net networking
+	after localmount
+}
+
+start() {
+	ebegin "MAC of eth0"
+	/usr/local/sbin/c3-mac boot
+	eend $? && einfo "eth0: $(cat /sys/class/net/eth0/address 2>/dev/null)"
+}

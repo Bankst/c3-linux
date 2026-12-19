@@ -1,0 +1,32 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Node-RED (user nodered, data in
+# /var/lib/node-red, editor and dashboard on port 1880).
+
+name="node-red"
+description="Node-RED"
+command="/usr/bin/node"
+# --no-memory-reducer: the V8 memory reducer runs a full GC about every
+# 10 s when the process looks idle. On the single Cortex-A8 core one GC
+# takes about 0.85 s and holds up the flows (measured 2026-12-16).
+command_args="--no-memory-reducer --max-old-space-size=256 /usr/local/lib/node_modules/node-red/red.js --userDir /var/lib/node-red"
+command_user="nodered:nodered"
+directory="/var/lib/node-red"
+supervisor="supervise-daemon"
+respawn_delay=10
+output_log="/var/log/node-red.log"
+error_log="/var/log/node-red.log"
+
+# Node.js keeps the compiled code of the modules here and reuses it at the
+# next start.
+export NODE_COMPILE_CACHE=/var/cache/node-red
+
+depend() {
+	need net
+	after c3hwd
+}
+
+start_pre() {
+	checkpath -f -o nodered:nodered /var/log/node-red.log
+	checkpath -d -o nodered:nodered /var/cache/node-red
+}

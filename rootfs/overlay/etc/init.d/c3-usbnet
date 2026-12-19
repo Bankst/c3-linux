@@ -1,0 +1,32 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# c3-usbnet: the Ethernet link on the front USB device port (c3-gadget,
+# CDC NCM). The unit is 192.168.7.1. c3-usbnet-dhcpd gives the host
+# 192.168.7.2, with no default route. The kernel ignores the routes of the
+# link while it has no carrier. Then SSH works over the cable also when
+# the unit is not on the LAN.
+
+description="Ethernet over the front USB port (192.168.7.1)"
+
+NET=$(cat /run/c3-gadget.net 2>/dev/null)
+command=/usr/bin/python3
+command_args="/usr/local/sbin/c3-usbnet-dhcpd $NET"
+supervisor=supervise-daemon
+respawn_delay=5
+respawn_max=0
+
+depend() {
+	need c3-gadget
+	after localmount
+	before sshd dropbear
+}
+
+start_pre() {
+	[ -n "$NET" ] || { eerror "no gadget Ethernet interface (c3-gadget)"; return 1; }
+	[ -e /sys/class/net/$NET ] || { eerror "no $NET"; return 1; }
+	echo 1 > /proc/sys/net/ipv4/conf/$NET/ignore_routes_with_linkdown
+	ip link set $NET up
+	ip addr add 192.168.7.1/24 dev $NET 2>/dev/null || true
+	return 0
+}

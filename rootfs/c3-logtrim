@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# c3-logtrim: keeps the logs of the services below a size. The services
+# (c3hwd, Node-RED, c3-router, ...) write their output to /var/log on the
+# card, with no rotation. Over the years a log could fill the data
+# partition. cron runs this every 15 minutes (/etc/periodic/15min).
+#
+# A log larger than MAX becomes <log>.1 (the older .1 goes), and the log
+# starts empty. The services keep their file open: they write with
+# O_APPEND, so they go on at the start of the empty file.
+
+MAX=1048576
+
+for f in /var/log/*.log; do
+	[ -f "$f" ] || continue
+	size=$(stat -c %s "$f" 2>/dev/null) || continue
+	[ "$size" -gt "$MAX" ] || continue
+	cp -p "$f" "$f.1" && : > "$f"
+done

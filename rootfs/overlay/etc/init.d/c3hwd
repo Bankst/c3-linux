@@ -1,0 +1,29 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# c3hwd: the hardware daemon (USB link to the MCUs, JSON-lines API on
+# /run/c3hwd.sock). Members of the group nodered may use the socket.
+
+description="Crestron 3-Series hardware daemon"
+
+command=/usr/local/bin/c3hwd
+command_args="serve /run/c3hwd.sock nodered"
+supervisor=supervise-daemon
+respawn_delay=2
+respawn_max=0
+output_log=/var/log/c3hwd.log
+error_log=/var/log/c3hwd.log
+
+depend() {
+	after localmount dmps3-fan
+	before node-red
+}
+
+# c3hwd drives the fans in manual mode. When it stops, the LM63 lookup
+# table (programmed by dmps3-fan) takes over again.
+stop_post() {
+	for h in /sys/class/hwmon/hwmon*; do
+		[ "$(cat "$h/name" 2>/dev/null)" = lm63 ] && echo 2 > "$h/pwm1_enable"
+	done
+	return 0
+}

@@ -1,0 +1,39 @@
+#!/sbin/openrc-run
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# c3-router: the control link to the router module (CP3N, PRO3, AV3). The
+# router joins the LAN only while this link is open. It forwards TCP 22,
+# 2222 and 1880 on its LAN address to the CPU. The LAN address is in
+# /run/c3-router.lan. Not on the DMPS3 (it has no router module).
+
+description="Router module control link (LAN address, port forwards)"
+
+command=/usr/bin/python3
+command_args="-u /usr/local/sbin/c3-router"
+supervisor=supervise-daemon
+respawn_delay=5
+respawn_max=0
+output_log=/var/log/c3-router.log
+error_log=/var/log/c3-router.log
+
+depend() {
+	need net
+	after c3-board
+}
+
+has_router() {
+	case "$(cat /run/c3-board 2>/dev/null)" in
+	cp3*) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+start() {
+	has_router || { einfo "No router module on this board, skipped"; return 0; }
+	default_start
+}
+
+stop() {
+	has_router || return 0
+	default_stop
+}
