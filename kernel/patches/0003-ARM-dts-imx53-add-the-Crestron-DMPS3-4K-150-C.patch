@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Banks Troutman <banksatroutman@gmail.com>
+Date: Sat, 19 Dec 2026 12:00:00 -0700
+Subject: [PATCH 3/3] ARM: dts: imx53: add the Crestron DMPS3-4K-150-C
+
+The Crestron DMPS3-4K-150-C is a DMPS3-4K-100-C with two more inputs
+(DM 1 and DM 2) and two more front panel buttons. The I/O controllers
+of the unit operate the DM inputs. The CPU module and its parts are the
+same as on the DMPS3-4K-100-C.
+
+Add a model file. It includes the family file and puts the model first
+in the compatible list, then the model that it extends.
+
+Assisted-by: claude-opus-5-5
+---
+ arch/arm/boot/dts/nxp/imx/Makefile                |  1 +
+ .../dts/nxp/imx/imx53-crestron-dmps3-4k-150-c.dts | 15 +++++++++++++++
+ 2 files changed, 16 insertions(+)
+ create mode 100644 arch/arm/boot/dts/nxp/imx/imx53-crestron-dmps3-4k-150-c.dts
+
+diff --git a/arch/arm/boot/dts/nxp/imx/Makefile b/arch/arm/boot/dts/nxp/imx/Makefile
+index c4c26bb..9942c3c 100644
+--- a/arch/arm/boot/dts/nxp/imx/Makefile
++++ b/arch/arm/boot/dts/nxp/imx/Makefile
+@@ -39,6 +39,7 @@ dtb-$(CONFIG_SOC_IMX53) += \
+ 	imx53-ard.dtb \
+ 	imx53-crestron-cp3n.dtb \
+ 	imx53-crestron-dmps3-4k-100-c.dtb \
++	imx53-crestron-dmps3-4k-150-c.dtb \
+ 	imx53-crestron-tss752.dtb \
+ 	imx53-crestron-tsw1050.dtb \
+ 	imx53-cx9020.dtb \
+diff --git a/arch/arm/boot/dts/nxp/imx/imx53-crestron-dmps3-4k-150-c.dts b/arch/arm/boot/dts/nxp/imx/imx53-crestron-dmps3-4k-150-c.dts
+new file mode 100644
+index 0000000..d58da10
+--- /dev/null
++++ b/arch/arm/boot/dts/nxp/imx/imx53-crestron-dmps3-4k-150-c.dts
+@@ -0,0 +1,15 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Crestron DMPS3-4K-150-C: a DMPS3-4K-100-C with the inputs DM 1 and
++ * DM 2. The I/O controllers operate the DM inputs, so the CPU module
++ * has the hardware of the family file only.
++ */
++
++/dts-v1/;
++#include "imx53-crestron-dmps3.dtsi"
++
++/ {
++	model = "Crestron DMPS3-4K-150-C";
++	compatible = "crestron,dmps3-4k-150-c", "crestron,dmps3-4k-100-c",
++		     "crestron,dmps3", "fsl,imx53";
++};
+-- 
+2.47.3
+

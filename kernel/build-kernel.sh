@@ -10,7 +10,8 @@
 # --src DIR   build this kernel checkout as it is (no fetch, no patches)
 # <work-dir>  gets the kernel tree (work-dir/linux) and the build tree
 # <out-dir>   gets zImage, imx53-crestron-dmps3-4k-100-c.dtb,
-#             imx53-crestron-cp3n.dtb, kernel.config and kernel.release
+#             imx53-crestron-dmps3-4k-150-c.dtb, imx53-crestron-cp3n.dtb,
+#             kernel.config and kernel.release
 # Env: IMAGE  the docker image with the cross compiler (default
 #             c3-linux-build, from ci/Dockerfile)
 #      JOBS   make -j (default: the number of CPUs)
@@ -36,7 +37,7 @@ WORK=$(mkdir -p "$1" && cd "$1" && pwd)
 OUT=$(mkdir -p "$2" && cd "$2" && pwd)
 IMAGE=${IMAGE:-c3-linux-build}
 JOBS=${JOBS:-$(nproc)}
-DTBS="imx53-crestron-dmps3-4k-100-c.dtb imx53-crestron-cp3n.dtb"
+DTBS="imx53-crestron-dmps3-4k-100-c.dtb imx53-crestron-dmps3-4k-150-c.dtb imx53-crestron-cp3n.dtb"
 PHYS=$((0x70000000))
 ZADDR=$((0x70800000))
 DTBADDR=$((0x71f00000))

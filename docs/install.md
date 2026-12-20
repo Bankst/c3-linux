@@ -1,7 +1,8 @@
 # Install
 
 The card image replaces the Crestron firmware on the SD card of a
-DMPS3-4K-100-C or a CP3N. The same image serves both units.
+DMPS3-4K-100-C, a DMPS3-4K-150-C or a CP3N. The same image serves all of
+them.
 
 ## Back up the stock card
 
@@ -76,7 +77,8 @@ The boot partition (`C3BOOT`) has the file `c3.txt`. U-Boot reads it
 before it starts Linux. As shipped, it changes nothing. It can start
 another device tree (`fdtfile=`) or add kernel arguments
 (`c3_extra_bootargs=`). The comments in the file tell how. A model that
-the image does not support yet uses it: see [models.md](models.md).
+the image does not support yet uses it: see [models.md](models.md). A
+DMPS3-4K-150-C uses it to select its own device tree.
 
 On a running unit the boot partition is `/boot`, read-only (so that a
 power cut cannot damage it). To edit `c3.txt` there:

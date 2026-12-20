@@ -1,16 +1,16 @@
 # Models
 
-The image supports the DMPS3-4K-100-C and the CP3N. Other models of the
-same two families start with the code of their family. You can then add
-the parts of your model, without a change to the parts of the other
-models.
+The image supports the DMPS3-4K-100-C, the DMPS3-4K-150-C and the CP3N.
+Other models of the same two families start with the code of their
+family. You can then add the parts of your model, without a change to the
+parts of the other models.
 
 ## Families and models
 
-| Family | Default model | Other units with the same CPU module (not tested) |
-|---|---|---|
-| DMPS3 | DMPS3-4K-100-C | DMPS3-4K-50, DMPS3-4K-150-C, HD-MD8X1-4K, DM-MD8X1-4K-C |
-| CP3 | CP3N | CP3, and probably PRO3 and AV3 |
+| Family | Default model | Other supported models | Other units with the same CPU module (not tested) |
+|---|---|---|---|
+| DMPS3 | DMPS3-4K-100-C | DMPS3-4K-150-C ([below](#dmps3-4k-150-c)) | DMPS3-4K-50, HD-MD8X1-4K, DM-MD8X1-4K-C |
+| CP3 | CP3N | | CP3, and probably PRO3 and AV3 |
 
 The boards of these units can be different from the default model.
 U-Boot does the DMPS3 setup (the I/O expander, the PHYs, the Ethernet
@@ -20,6 +20,39 @@ can recover (keep a backup of the stock card).
 
 The non-4K DMPS3 models and the DMPS3-4K-200, 300 and 400 have another
 CPU (TI AM335x). The image does not start on them.
+
+## DMPS3-4K-150-C
+
+The DMPS3-4K-150-C is a DMPS3-4K-100-C with two more inputs, DM 1 and
+DM 2, and their two front panel buttons. U-Boot cannot tell it from a
+DMPS3-4K-100-C, so it starts the device tree of the DMPS3-4K-100-C. Set
+the device tree of the model in `c3.txt` on the boot partition:
+
+```
+fdtfile=imx53-crestron-dmps3-4k-150-c.dtb
+```
+
+The system slots of this version have the file. A slot with an older
+version does not have it, and U-Boot then stops at its prompt when it
+goes back to that slot. So also copy the file to the top folder of the
+boot partition, where U-Boot looks when the slot does not have it:
+
+```
+mount -o remount,rw /boot
+cp /boot/a/imx53-crestron-dmps3-4k-150-c.dtb /boot/
+sync
+mount -o remount,ro /boot
+```
+
+(or from `/boot/b/`: use the slot that has the file).
+
+Then `/run/c3-model` is `dmps3-4k-150-c`. With the device tree of the
+DMPS3-4K-100-C, the unit works as a DMPS3-4K-100-C: the DM inputs have
+no signals and the DM buttons do nothing.
+
+This image did not run on a DMPS3-4K-150-C yet. The signals of DM 1 and
+the DM buttons were tested on the unit with an earlier image. DM 2 was
+never tested with a transmitter.
 
 ## How the image finds the model
 
@@ -49,7 +82,9 @@ CPU (TI AM335x). The image does not start on them.
 
 ## Work on a new model
 
-The example is a DMPS3-4K-150-C: a DMPS3-4K-100-C with more parts.
+The example is the DMPS3-4K-150-C, a DMPS3-4K-100-C with more parts. The
+image has this model already, so the example shows what its files are. For
+your model, use its name in place of `dmps3-4k-150-c`.
 
 ### 1. Start the image as it is
 
@@ -107,9 +142,9 @@ At the next start:
 - `c3-board` shows the model `dmps3-4k-150-c` in the family `dmps3`.
 - c3hwd works as on a DMPS3-4K-100-C.
 - The DMPS3 flow templates work.
-- 60 s after the start, `c3-report` writes
-  `c3-report-dmps3-4k-150-c.txt` to the boot partition. Add this report
-  to an issue for the model.
+- 60 s after the start, `c3-report` writes `c3-report-<model>.txt` to
+  the boot partition. It does this only for a model that is not in
+  `KNOWN_MODELS` yet (step 8). Add this report to an issue for the model.
 
 ### 4. Find the joins
 

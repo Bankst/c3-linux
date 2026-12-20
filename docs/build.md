@@ -55,7 +55,7 @@ each with a `.sha256` file. The version is `c3-linux-<UTC date>-<time>`
 | Step | Script | Output in `out/` |
 |---|---|---|
 | U-Boot | `uboot/build-uboot.sh` | `u-boot.imx`, `u-boot.env`, `u-boot.config` |
-| Kernel | `kernel/build-kernel.sh` | `zImage`, `imx53-crestron-dmps3-4k-100-c.dtb`, `imx53-crestron-cp3n.dtb`, `kernel.config`, `kernel.release` |
+| Kernel | `kernel/build-kernel.sh` | `zImage`, `imx53-crestron-dmps3-4k-100-c.dtb`, `imx53-crestron-dmps3-4k-150-c.dtb`, `imx53-crestron-cp3n.dtb`, `kernel.config`, `kernel.release` |
 | c3hwd | `c3hwd/build.sh` | `c3hwd` (static armv7 musl binary). The unit tests run first. |
 | c3-update | `c3-update/build.sh` | `c3-update` (static armv7 musl binary). The unit tests run first. |
 | IR controller firmware | `irc-fw/build.sh` | `irc-fw/irc-a.bin`, `irc-fw/irc-b.bin` (updates from Linux), `irc-fw/irc-swd.bin` (first load by SWD). The host tests run first. |

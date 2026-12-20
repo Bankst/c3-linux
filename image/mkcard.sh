@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Make the SD card image for the Crestron i.MX53 units (DMPS3-4K-100-C,
-# CP3N). Run it as root in the build container (build.sh does this).
+# DMPS3-4K-150-C, CP3N). Run it as root in the build container (build.sh does this).
 #
 #   [PUBLIC=1] [AUTHORIZED_KEYS=<file>] [TRUST=<dir>] [VERSION=<name>] \
 #     image/mkcard.sh <in-dir> <out.img> [<unit-config.bin>]
@@ -50,7 +50,8 @@ KEYS=${AUTHORIZED_KEYS:-}
 [ "$PUBLIC" = 1 ] || [ -n "$KEYS" ] || { echo "ERROR: give AUTHORIZED_KEYS=<file> or PUBLIC=1, else nobody can log in" >&2; exit 2; }
 [ -z "$KEYS" ] || [ -s "$KEYS" ] || { echo "ERROR: $KEYS is empty" >&2; exit 1; }
 [ "$PUBLIC" != 1 ] || [ -z "$UNIT" ] || { echo "ERROR: a public image gets no unit-config.bin" >&2; exit 2; }
-for f in u-boot.imx zImage imx53-crestron-dmps3-4k-100-c.dtb imx53-crestron-cp3n.dtb rootfs.tar; do
+for f in u-boot.imx zImage imx53-crestron-dmps3-4k-100-c.dtb imx53-crestron-dmps3-4k-150-c.dtb \
+	imx53-crestron-cp3n.dtb rootfs.tar; do
 	[ -s "$IN/$f" ] || { echo "ERROR: no $IN/$f" >&2; exit 1; }
 done
 
@@ -101,7 +102,7 @@ if [ "$PUBLIC" = 1 ]; then
 		-e 's|^PasswordAuthentication .*|PasswordAuthentication yes|' \
 		"$R/etc/ssh/sshd_config.d/10-c3.conf"
 	cat > "$R/etc/motd" <<'MOTD'
-c3-linux test image (DMPS3-4K-100-C, CP3N): Alpine Linux, c3hwd, Node-RED
+c3-linux test image (DMPS3-4K-100-C, DMPS3-4K-150-C, CP3N): Alpine Linux, c3hwd, Node-RED
 
 The root password is "root". Change it: passwd
 

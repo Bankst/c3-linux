@@ -10,7 +10,9 @@
 #
 # Start another device tree. U-Boot looks for it in the folder of the
 # slot (a/ or b/), then in the top folder of this partition (copy your
-# .dtb file there):
+# .dtb file there). On a DMPS3-4K-150-C, remove the "#" of this line, and
+# copy the file from a/ or b/ to the top folder: a slot with an older
+# system does not have it, and then U-Boot cannot start that slot.
 #fdtfile=imx53-crestron-dmps3-4k-150-c.dtb
 #
 # Start the other system slot (a or b) instead of the good slot:

@@ -18,7 +18,7 @@ description="Crestron board name and default host name"
 
 # The models that the image knows. Another model runs with the code of
 # its family.
-KNOWN_MODELS="dmps3-4k-100-c cp3n"
+KNOWN_MODELS="dmps3-4k-100-c dmps3-4k-150-c cp3n"
 # The CP3 family BaseBoardIds that U-Boot knows (c3.base_board_id, hex)
 KNOWN_CP3_IDS="f3"
 
