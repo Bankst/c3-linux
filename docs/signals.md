@@ -12,7 +12,7 @@ the list.
 A row with `N` stands for one signal per number in the column N, for
 example `input.N.h_res` with N = 1-8 for `input.1.h_res` to
 `input.8.h_res`. On the DMPS3-4K-100-C, inputs 1-4 are VGA 1-4 and inputs
-5-8 are HDMI 1-4.
+5-8 are HDMI 1-4. The DMPS3-4K-150-C adds inputs 9 and 10: DM 1 and DM 2.
 
 | Access | Meaning |
 |---|---|
@@ -334,3 +334,70 @@ Signals of the stock program with no join found yet. c3hwd does not load them.
 | `com.*` |  | text | text | read | guess |  |
 | `ir_out.*` |  | text | text | read | guess |  |
 | `ir_in.*` |  | text | text | read | guess |  |
+
+## joinmap-dmps3-4k-150-c.tsv (boards with crestron,dmps3-4k-150-c in the compatible list)
+
+### switch
+
+| Signal | N | Type | Values | Access | Confidence | Note |
+|---|---|---|---|---|---|---|
+| `switch.video_source` |  | enum | none, vga_1, vga_2, vga_3, vga_4, hdmi_1, hdmi_2, hdmi_3, hdmi_4, dm_1, dm_2 | read, set | live | 9 = DM 1 (live), 10 = DM 2 (the MCU took it and input.10.routed came on, with no transmitter on DM 2) |
+| `switch.audio_source` |  | enum | none, analog_1, analog_2, analog_3, analog_4, hdmi_1, hdmi_2, hdmi_3, hdmi_4, dm_1, dm_2 | read, set | live | 9 = DM 1 (live). 10 = DM 2: the MCU did not take it with no transmitter on DM 2 (it kept the old source), not tested with one |
+
+### input
+
+| Signal | N | Type | Values | Access | Confidence | Note |
+|---|---|---|---|---|---|---|
+| `input.N.video_detected` | 9-10 | bool_inv | true, false (inverted wire) | read | code | invert (wire 1 = no video); the join of the HDMI inputs |
+| `input.9.sync_detected` |  | bool | true, false | read | live | the join of the HDMI inputs (tested on DM 1) |
+| `input.9.h_res` |  | uint | 0 to 4096 px | read | live | the join of the HDMI inputs (tested on DM 1) |
+| `input.9.v_res` |  | uint | 0 to 2160 lines | read | live | the join of the HDMI inputs (tested on DM 1) |
+| `input.9.refresh_rate` |  | uint | from 0 Hz | read | live | the join of the HDMI inputs (tested on DM 1) |
+| `input.N.aspect_ratio` | 9-10 | uint | from 0 | read | code | 16:9 = 1.77; the join of the HDMI inputs |
+| `input.9.routed` |  | bool | true, false | read | live | on = this input is the video source; the join of the HDMI inputs (tested on DM 1) |
+| `input.N.video_type` | 9-10 | uint | from 0 | read, set | code | the join of the HDMI inputs |
+| `input.N.audio_gain` | 9-10 | int | -10 to 10 dB | read, set | inferred | the gains of the inputs follow the input number |
+| `input.9.edid` |  | bytes | bytes (hex) | read, set | live | raw EDID block (JOIN-MAP 8.3); the join of the HDMI inputs (tested on DM 1) |
+| `input.N.interlaced` | 9-10 | bool | true, false | read | code | the join of the HDMI inputs |
+| `input.N.hdcp_active` | 9-10 | bool | true, false | read | inferred | the join of the HDMI inputs |
+| `input.N.hdcp_support` | 9-10 | bool | true, false | read, set | inferred | on = HDCP advertised; the join of the HDMI inputs |
+| `input.N.audio_detected` | 9-10 | bool | true, false | read | code | the join of the HDMI inputs |
+| `input.N.audio_format` | 9-10 | enum | none, pcm, lbr, hbr | read | code | the join of the HDMI inputs |
+| `input.N.audio_channels` | 9-10 | uint | 0 to 8 channels | read | code | the join of the HDMI inputs |
+| `input.N.3d_status` | 9-10 | enum | 2d, 3d | read | inferred | the join of the HDMI inputs |
+| `input.N.deep_color` | 9-10 | uint | 8 to 12 bits | read | inferred | the join of the HDMI inputs |
+| `input.N.cec_error` | 9-10 | bool | true, false | read | inferred | the join of the HDMI inputs |
+| `input.N.cec_tx` | 9-10 | bytes | bytes (hex) | set | inferred | raw CEC frame; the join of the HDMI inputs |
+| `input.N.cec_rx` | 9-10 | bytes | bytes (hex) | read | inferred | raw CEC frame; the join of the HDMI inputs |
+| `input.9.dm_link` |  | bool | true, false | read | live | on = the DM link to the transmitter is up (tested on DM 1) |
+| `input.9.dm_endpoint` |  | text | text | read | live | the transmitter: "VID <v>:PID <p>:VER <firmware>:DAT <date>:" (decimal, tested on DM 1) |
+| `input.N.dm_link_stats` | 9-10 | bytes | bytes (hex) | read | code | 10 bytes: link flags, the bit error history of total/video/audio/blank/control, the largest FMS error of pairs A-D |
+| `input.N.dm_long_reach` | 9-10 | enum | off, crestron_endpoint, force_standard | read | code | long reach state |
+| `input.N.dm_long_reach_mode` | 9-10 | uint | from 0 | read | code | long reach operation mode |
+| `input.N.dm_uart_config` | 9-10 | uint | 0 to 3 | read | code | control UART configuration of the DM link |
+| `input.N.dm_uart_function` | 9-10 | uint | 0 to 2 | read | code | control UART function of the DM link |
+| `input.10.sync_detected` |  | bool | true, false | read | inferred | the join of the HDMI inputs (tested on DM 1) |
+| `input.10.h_res` |  | uint | 0 to 4096 px | read | inferred | the join of the HDMI inputs (tested on DM 1) |
+| `input.10.v_res` |  | uint | 0 to 2160 lines | read | inferred | the join of the HDMI inputs (tested on DM 1) |
+| `input.10.refresh_rate` |  | uint | from 0 Hz | read | inferred | the join of the HDMI inputs (tested on DM 1) |
+| `input.10.routed` |  | bool | true, false | read | live | on = this input is the video source; the join of the HDMI inputs (tested with no transmitter) |
+| `input.10.edid` |  | bytes | bytes (hex) | read, set | inferred | raw EDID block (JOIN-MAP 8.3); the join of the HDMI inputs (tested on DM 1) |
+| `input.10.dm_link` |  | bool | true, false | read | inferred | on = the DM link to the transmitter is up (tested on DM 1) |
+| `input.10.dm_endpoint` |  | text | text | read | inferred | the transmitter: "VID <v>:PID <p>:VER <firmware>:DAT <date>:" (decimal, tested on DM 1) |
+
+### panel
+
+| Signal | N | Type | Values | Access | Confidence | Note |
+|---|---|---|---|---|---|---|
+| `panel.button.dm_1` |  | bool | true, false | read | live | true while pressed |
+| `panel.button.dm_2` |  | bool | true, false | read | live | true while pressed |
+| `panel.led.dm_1` |  | enum | off, amber, green_blink, green | set | live | write only |
+| `panel.led.dm_2` |  | enum | off, amber, green_blink, green | set | live | write only |
+
+### Flow signals
+
+Signals of the stock program that have no MCU join. A flow can do them (for example `device.front_panel_lock`: the lockout switch of the Dashboard template). c3hwd does not serve them.
+
+| Signal | N | Type | Values | Access | Confidence | Note |
+|---|---|---|---|---|---|---|
+| `input.N.name` | 9-10 | text | text | flow | code |  |

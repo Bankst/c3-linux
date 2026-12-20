@@ -1,0 +1,66 @@
+name	mcu	pipe	id	kind	join_ctl	join_fb	ctl_mode	type	unit	factor	values	min	max	idle	confidence	note	alias
+# DMPS3-4K-150-C named signals for c3hwd (signal table v2, the columns of joinmap-dmps3.tsv). This table adds to the family table joinmap-dmps3.tsv: the inputs DM 1 (input 9, Cresnet ID 0x09) and DM 2 (input 10, ID 0x0a), their front panel buttons and LEDs, and the DM sources of the switch. A row with the name of a family row replaces it.
+switch.video_source	in	1	0x00	analog	2	42	value	enum			0=none,1=vga_1,2=vga_2,3=vga_3,4=vga_4,5=hdmi_1,6=hdmi_2,7=hdmi_3,8=hdmi_4,9=dm_1,10=dm_2	0	10	0	live	9 = DM 1 (live), 10 = DM 2 (the MCU took it and input.10.routed came on, with no transmitter on DM 2)	
+switch.audio_source	in	1	0x00	analog	3	43	value	enum			0=none,1=analog_1,2=analog_2,3=analog_3,4=analog_4,5=hdmi_1,6=hdmi_2,7=hdmi_3,8=hdmi_4,9=dm_1,10=dm_2	0	10	0	live	9 = DM 1 (live). 10 = DM 2: the MCU did not take it with no transmitter on DM 2 (it kept the old source), not tested with one	
+input.9.name	host			serial				text							code		
+input.9.video_detected	in	1	0x09	digital		402		bool_inv						1	code	invert (wire 1 = no video); the join of the HDMI inputs	
+input.9.sync_detected	in	1	0x09	digital		403		bool						0	live	the join of the HDMI inputs (tested on DM 1)	
+input.9.h_res	in	1	0x09	analog		401		uint	px			0	4096	0	live	the join of the HDMI inputs (tested on DM 1)	
+input.9.v_res	in	1	0x09	analog		402		uint	lines			0	2160	0	live	the join of the HDMI inputs (tested on DM 1)	
+input.9.refresh_rate	in	1	0x09	analog		403		uint	Hz			0		0	live	the join of the HDMI inputs (tested on DM 1)	
+input.9.aspect_ratio	in	1	0x09	analog		404		uint		0.01		0		0	code	16:9 = 1.77; the join of the HDMI inputs	
+input.9.routed	in	1	0x09	digital		410		bool						0	live	on = this input is the video source; the join of the HDMI inputs (tested on DM 1)	
+input.9.video_type	in	1	0x09	analog	400	400	value	uint				0		0	code	the join of the HDMI inputs	
+input.9.audio_gain	in	1	0x0d	analog	361	361	value	int	dB	0.1		-100	100	0	inferred	the gains of the inputs follow the input number	
+input.9.edid	in	1	0x09	serial	206	206		bytes						hex:105 bytes	live	raw EDID block (JOIN-MAP 8.3); the join of the HDMI inputs (tested on DM 1)	
+input.9.interlaced	in	1	0x09	digital		404		bool						0	code	the join of the HDMI inputs	
+input.9.hdcp_active	in	1	0x09	digital		405		bool						0	inferred	the join of the HDMI inputs	
+input.9.hdcp_support	in	1	0x09	digital		421	pair:421/422	bool						1	inferred	on = HDCP advertised; the join of the HDMI inputs	
+input.9.audio_detected	in	1	0x09	digital		529		bool						0	code	the join of the HDMI inputs	
+input.9.audio_format	in	1	0x09	analog		529		enum			0=none,1=pcm,16=lbr,17=hbr	0	17	0	code	the join of the HDMI inputs	
+input.9.audio_channels	in	1	0x09	analog		530		uint	channels			0	8	0	code	the join of the HDMI inputs	
+input.9.3d_status	in	1	0x09	analog		429		enum			0=2d,1=3d	0	1	0	inferred	the join of the HDMI inputs	
+input.9.deep_color	in	1	0x09	analog		409		uint	bits			8	12	8	inferred	the join of the HDMI inputs	
+input.9.cec_error	in	1	0x09	digital		590		bool						0	inferred	the join of the HDMI inputs	
+input.9.cec_tx	in	1	0x09	serial	280			bytes							inferred	raw CEC frame; the join of the HDMI inputs	
+input.9.cec_rx	in	1	0x09	serial		281		bytes						""	inferred	raw CEC frame; the join of the HDMI inputs	
+input.9.dm_link	in	1	0x09	digital		414		bool						0	live	on = the DM link to the transmitter is up (tested on DM 1)	
+input.9.dm_endpoint	in	1	0x09	serial		76		text						""	live	the transmitter: "VID <v>:PID <p>:VER <firmware>:DAT <date>:" (decimal, tested on DM 1)	
+input.9.dm_link_stats	in	1	0x09	serial		202		bytes						""	code	10 bytes: link flags, the bit error history of total/video/audio/blank/control, the largest FMS error of pairs A-D	
+input.9.dm_long_reach	in	1	0x09	analog		459		enum			0=off,1=crestron_endpoint,2=force_standard	0	2	0	code	long reach state	
+input.9.dm_long_reach_mode	in	1	0x09	analog		458		uint				0		0	code	long reach operation mode	
+input.9.dm_uart_config	in	1	0x09	analog		119		uint				0	3	0	code	control UART configuration of the DM link	
+input.9.dm_uart_function	in	1	0x09	analog		120		uint				0	2	0	code	control UART function of the DM link	
+input.10.name	host			serial				text							code		
+input.10.video_detected	in	1	0x0a	digital		402		bool_inv						1	code	invert (wire 1 = no video); the join of the HDMI inputs	
+input.10.sync_detected	in	1	0x0a	digital		403		bool						0	inferred	the join of the HDMI inputs (tested on DM 1)	
+input.10.h_res	in	1	0x0a	analog		401		uint	px			0	4096	0	inferred	the join of the HDMI inputs (tested on DM 1)	
+input.10.v_res	in	1	0x0a	analog		402		uint	lines			0	2160	0	inferred	the join of the HDMI inputs (tested on DM 1)	
+input.10.refresh_rate	in	1	0x0a	analog		403		uint	Hz			0		0	inferred	the join of the HDMI inputs (tested on DM 1)	
+input.10.aspect_ratio	in	1	0x0a	analog		404		uint		0.01		0		0	code	16:9 = 1.77; the join of the HDMI inputs	
+input.10.routed	in	1	0x0a	digital		410		bool						0	live	on = this input is the video source; the join of the HDMI inputs (tested with no transmitter)	
+input.10.video_type	in	1	0x0a	analog	400	400	value	uint				0		0	code	the join of the HDMI inputs	
+input.10.audio_gain	in	1	0x0d	analog	362	362	value	int	dB	0.1		-100	100	0	inferred	the gains of the inputs follow the input number	
+input.10.edid	in	1	0x0a	serial	206	206		bytes						hex:105 bytes	inferred	raw EDID block (JOIN-MAP 8.3); the join of the HDMI inputs (tested on DM 1)	
+input.10.interlaced	in	1	0x0a	digital		404		bool						0	code	the join of the HDMI inputs	
+input.10.hdcp_active	in	1	0x0a	digital		405		bool						0	inferred	the join of the HDMI inputs	
+input.10.hdcp_support	in	1	0x0a	digital		421	pair:421/422	bool						1	inferred	on = HDCP advertised; the join of the HDMI inputs	
+input.10.audio_detected	in	1	0x0a	digital		529		bool						0	code	the join of the HDMI inputs	
+input.10.audio_format	in	1	0x0a	analog		529		enum			0=none,1=pcm,16=lbr,17=hbr	0	17	0	code	the join of the HDMI inputs	
+input.10.audio_channels	in	1	0x0a	analog		530		uint	channels			0	8	0	code	the join of the HDMI inputs	
+input.10.3d_status	in	1	0x0a	analog		429		enum			0=2d,1=3d	0	1	0	inferred	the join of the HDMI inputs	
+input.10.deep_color	in	1	0x0a	analog		409		uint	bits			8	12	8	inferred	the join of the HDMI inputs	
+input.10.cec_error	in	1	0x0a	digital		590		bool						0	inferred	the join of the HDMI inputs	
+input.10.cec_tx	in	1	0x0a	serial	280			bytes							inferred	raw CEC frame; the join of the HDMI inputs	
+input.10.cec_rx	in	1	0x0a	serial		281		bytes						""	inferred	raw CEC frame; the join of the HDMI inputs	
+input.10.dm_link	in	1	0x0a	digital		414		bool						0	inferred	on = the DM link to the transmitter is up (tested on DM 1)	
+input.10.dm_endpoint	in	1	0x0a	serial		76		text						""	inferred	the transmitter: "VID <v>:PID <p>:VER <firmware>:DAT <date>:" (decimal, tested on DM 1)	
+input.10.dm_link_stats	in	1	0x0a	serial		202		bytes						""	code	10 bytes: link flags, the bit error history of total/video/audio/blank/control, the largest FMS error of pairs A-D	
+input.10.dm_long_reach	in	1	0x0a	analog		459		enum			0=off,1=crestron_endpoint,2=force_standard	0	2	0	code	long reach state	
+input.10.dm_long_reach_mode	in	1	0x0a	analog		458		uint				0		0	code	long reach operation mode	
+input.10.dm_uart_config	in	1	0x0a	analog		119		uint				0	3	0	code	control UART configuration of the DM link	
+input.10.dm_uart_function	in	1	0x0a	analog		120		uint				0	2	0	code	control UART function of the DM link	
+panel.button.dm_1	in	2	0x14	digital		8		bool							live	true while pressed	
+panel.button.dm_2	in	2	0x14	digital		9		bool							live	true while pressed	
+panel.led.dm_1	in	2	0x14	analog	8		value	enum			0=off,1=amber,2=green_blink,3=green				live	write only	
+panel.led.dm_2	in	2	0x14	analog	9		value	enum			0=off,1=amber,2=green_blink,3=green				live	write only	

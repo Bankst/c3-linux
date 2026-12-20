@@ -1,8 +1,9 @@
 # c3-linux
 
 Mainline Linux for Crestron 3-Series units with the i.MX53 CPU module. The
-supported units are the DMPS3-4K-100-C and the CP3N. One SD card image
-serves both units. It replaces the Crestron firmware on the card with
+supported units are the DMPS3-4K-100-C, the DMPS3-4K-150-C and the
+CP3N. One SD card image serves all of them. It replaces the Crestron
+firmware on the card with
 mainline U-Boot, Linux 6.18 and Alpine Linux armv7. c3hwd, a hardware
 daemon in Rust, talks to the I/O controllers of the unit. Node-RED with
 Dashboard 2 and the c3 nodes is the control program.
@@ -31,13 +32,21 @@ the stock card ([docs/install.md](docs/install.md)).
 | Updates | Signed update bundles into the second system slot. The unit goes back to the old system if the new one does not start. The data stays. | Same |
 | Node-RED | Dashboard pages for the system, AV, signals and the controllers | Dashboard pages for the system, COM and I/O |
 
+The DMPS3-4K-150-C is a DMPS3-4K-100-C with two more inputs, DM 1 and
+DM 2 (inputs 9 and 10). The DMPS3-4K-100-C column applies to it too.
+The DM inputs have routing, the input signals and the input EDID, and
+the templates use their front panel buttons and LEDs. Select its device
+tree in `c3.txt` ([docs/models.md](docs/models.md#dmps3-4k-150-c)).
+
 Other units with the same CPU module start with the code of their family
 (DMPS3 or CP3). You can add the parts of your model to the code of its
 family ([docs/models.md](docs/models.md)).
 
-Not tested yet: Cresnet devices, relays 2-8, the versiport outputs and
-analog inputs and the IR outputs of the CP3N, the control subnet port of
-the CP3N, and the front USB port with macOS, Linux and Windows 11 hosts.
+Not tested yet: this image on a DMPS3-4K-150-C (DM 1 and the DM buttons
+were tested with an earlier image), DM 2 with a transmitter, Cresnet
+devices, relays 2-8, the versiport outputs and analog inputs and the IR
+outputs of the CP3N, the control subnet port of the CP3N, and the front
+USB port with macOS, Linux and Windows 11 hosts.
 
 ## Documentation
 

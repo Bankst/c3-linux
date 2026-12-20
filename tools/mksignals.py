@@ -31,7 +31,7 @@ the list.
 A row with `N` stands for one signal per number in the column N, for
 example `input.N.h_res` with N = 1-8 for `input.1.h_res` to
 `input.8.h_res`. On the DMPS3-4K-100-C, inputs 1-4 are VGA 1-4 and inputs
-5-8 are HDMI 1-4.
+5-8 are HDMI 1-4. The DMPS3-4K-150-C adds inputs 9 and 10: DM 1 and DM 2.
 
 | Access | Meaning |
 |---|---|
@@ -161,7 +161,10 @@ def table(rows, title):
 
 
 def main():
-    files = sorted(glob.glob(os.path.join(ROOT, "rootfs", "joinmap*.tsv")))
+    # The order of the layers: the table for every board, the families,
+    # then the models (a model name has more words than its family name).
+    files = sorted(glob.glob(os.path.join(ROOT, "rootfs", "joinmap*.tsv")),
+                   key=lambda p: (os.path.basename(p).count("-"), os.path.basename(p)))
     out = [HEAD]
     for path in files:
         base = os.path.basename(path)
