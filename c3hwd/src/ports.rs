@@ -286,7 +286,13 @@ pub fn event(p: &Packet) -> Option<Value> {
         (ID_IR_IN, T_IR_IN) if p.payload.len() >= 2 && p.payload[0] == 0x7F => {
             // c3-linux IR controller firmware: the reply to an irc command
             let data = &p.payload[2..];
-            Some(json!({"ev": "irc", "sub": p.payload[1], "data": crate::state::hex(data), "text": String::from_utf8_lossy(data)}))
+            let mut ev = json!({"ev": "irc", "sub": p.payload[1], "data": crate::state::hex(data), "text": String::from_utf8_lossy(data)});
+            if p.payload[1] == crate::ircfw::SUB_STATUS {
+                if let Some(st) = crate::ircfw::status(data) {
+                    ev["status"] = st;
+                }
+            }
+            Some(ev)
         }
         (ID_IR_IN, T_IR_IN) if p.payload.len() >= 3 => {
             let (aa, cc) = (p.payload[1] as u16, p.payload[2] as u16);
@@ -304,9 +310,8 @@ pub fn event(p: &Packet) -> Option<Value> {
 /// 0xC3, which the OUT MCU forwards unchanged. The reply comes as an
 /// "irc" event.
 pub fn irc_command(sub: u8, arg: Option<u8>) -> Packet {
-    let mut d = vec![0xC3, sub];
-    d.extend(arg);
-    Packet::new(ID_IR_OUT, T_IR, &d)
+    let d: Vec<u8> = arg.into_iter().collect();
+    crate::ircfw::packet(sub, &d)
 }
 
 /// A Pronto code from the mark and space times (us) of a learned frame.

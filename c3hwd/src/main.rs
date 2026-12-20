@@ -82,6 +82,11 @@
 //!   {"cmd":"irc","op":"info"|"mark_low"|"raw"|"reports","value":bool}: commands to the
 //!   c3-linux IR controller firmware (DMPS3). Events {"ev":"irc"}, and in raw mode
 //!   {"ev":"ir_learn","times_us":[...],"pronto":"..."} for each received frame.
+//!   op "status" (event with "status": running slot, state of slot a and b), "reset",
+//!   "rollback" (back to the other slot), "update" (optional "dir" with irc-a.bin and
+//!   irc-b.bin, default /usr/share/c3hwd/irc-fw, "chunk" bytes per part): writes the
+//!   slot that does not run, restarts the IR controller in it and replies when the new
+//!   image answers (ircfw.rs). Send no IR codes during an update.
 //! Port events: {"ev":"com_rx","text","hex"}, {"ev":"com_cts","on"},
 //! {"ev":"ir_in","press":true,"address","command","code"} / {"ev":"ir_in","press":false}.
 //! Named signals come from the tables in /usr/local/share/c3hwd (joinmap.rs). Events of a
@@ -109,6 +114,7 @@ mod edid;
 mod fan;
 mod hid;
 mod iop;
+mod ircfw;
 mod irproto;
 mod irq;
 mod joinmap;
@@ -177,6 +183,8 @@ struct Daemon {
     /// The raw frame of the IR controller firmware that is being put
     /// together (frame number, times in us).
     ir_raw: Mutex<(u8, Vec<u16>)>,
+    /// During an IR controller update: the replies of the firmware go here.
+    irc_wait: Mutex<Option<Sender<(u8, Vec<u8>)>>>,
     /// The RC5 toggle bit: it changes with each new press.
     rc5_toggle: std::sync::atomic::AtomicBool,
 }
@@ -651,6 +659,105 @@ impl Daemon {
         }
     }
 
+    /// Updates the IR controller firmware (ircfw.rs): writes the image of
+    /// the slot that does not run, part by part with a reply for each,
+    /// then restarts the IR controller and waits for the new image.
+    fn irc_update(&self, req: &Value) -> Result<Value, String> {
+        let dir = req["dir"].as_str().unwrap_or(ircfw::DIR).to_string();
+        let chunk = (req["chunk"].as_u64().unwrap_or(128).clamp(16, 250) & !1) as usize;
+        let l = self.link("out")?;
+        let (tx, rx) = mpsc::channel();
+        {
+            let mut w = self.irc_wait.lock().unwrap();
+            if w.is_some() {
+                return Err("irc update: an update runs".into());
+            }
+            *w = Some(tx);
+        }
+        let ask = |sub: u8, data: &[u8], wait: Duration| -> Result<Vec<u8>, String> {
+            while rx.try_recv().is_ok() {}
+            l.send(ports::PIPE, &ircfw::packet(sub, data))?;
+            let end = Instant::now() + wait;
+            while let Some(left) = end.checked_duration_since(Instant::now()) {
+                match rx.recv_timeout(left) {
+                    Ok((s, d)) if s == sub => return Ok(d),
+                    Ok(_) => continue,
+                    Err(_) => break,
+                }
+            }
+            Err(format!("irc update: no reply to command {:02x}", sub))
+        };
+        let status = |r: &[u8], what: &str| -> Result<(), String> {
+            match r.first() {
+                Some(&ircfw::ST_OK) => Ok(()),
+                Some(&st) => Err(format!("irc update: {}: {}", what, ircfw::status_name(st))),
+                None => Err(format!("irc update: {}: empty reply", what)),
+            }
+        };
+        let started = Instant::now();
+        let result = (|| -> Result<Value, String> {
+            let st = ask(ircfw::SUB_STATUS, &[], Duration::from_secs(2))
+                .map_err(|_| "irc update: no reply: the stock IR controller firmware runs (load irc-fw by SWD first)".to_string())?;
+            let run = ircfw::running(&st).ok_or("irc update: bad status reply")?;
+            let target = 1 - run;
+            let path = format!("{}/irc-{}.bin", dir, ircfw::slot_name(target));
+            let b = std::fs::read(&path).map_err(|e| format!("irc update: {}: {}", path, e))?;
+            let img = ircfw::image(&b).map_err(|e| format!("{}: {}", path, e))?;
+            if img.base != ircfw::SLOTS[target] {
+                return Err(format!("irc update: {} is not linked for slot {}", path, ircfw::slot_name(target)));
+            }
+            status(&ask(ircfw::SUB_BEGIN, &ircfw::begin(&img).payload[2..], Duration::from_secs(3))?, "begin")?;
+            let mut off = 0;
+            while off < img.len {
+                let n = chunk.min(img.len - off);
+                let part = ircfw::data(off, &b[off..off + n]);
+                let mut done = false;
+                for _ in 0..3 {
+                    let Ok(r) = ask(ircfw::SUB_DATA, &part.payload[2..], Duration::from_secs(2)) else { continue };
+                    let next = if r.len() >= 3 { u16::from_le_bytes([r[1], r[2]]) as usize } else { 0 };
+                    match r.first() {
+                        // A part sent again after a lost reply: the
+                        // firmware has it already.
+                        Some(&ircfw::ST_OK) | Some(&ircfw::ST_OFFSET) if next == off + n => {
+                            done = true;
+                            break;
+                        }
+                        Some(&ircfw::ST_OFFSET) if next == off => continue,
+                        _ => status(&r, &format!("part at {}", off))?,
+                    }
+                }
+                if !done {
+                    return Err(format!("irc update: no good reply for the part at {}", off));
+                }
+                off += n;
+            }
+            status(&ask(ircfw::SUB_END, &[], Duration::from_secs(3))?, "check")?;
+            let written_ms = started.elapsed().as_millis() as u64;
+            ask(ircfw::SUB_RESET, &[], Duration::from_secs(2))?;
+            // The stage checks the slots, the new image starts. Its first
+            // packet (a status request) confirms it. Ask at once and often:
+            // a new image with no packet in 1 s resets and uses a try.
+            // After 3 tries the old image answers.
+            thread::sleep(Duration::from_millis(50));
+            let mut last = None;
+            for _ in 0..40 {
+                if let Ok(st) = ask(ircfw::SUB_STATUS, &[], Duration::from_millis(250)) {
+                    last = Some(st);
+                    break;
+                }
+            }
+            let st = last.ok_or("irc update: no reply after the restart (the OUT may restore the stock firmware at its next start)")?;
+            let now = ircfw::running(&st).ok_or("irc update: bad status reply")?;
+            let js = ircfw::status(&st).unwrap_or(Value::Null);
+            if now != target {
+                return Err(format!("irc update: slot {} was written, but slot {} runs: {}", ircfw::slot_name(target), ircfw::slot_name(now), js));
+            }
+            Ok(json!({"slot": ircfw::slot_name(target), "version": img.version, "bytes": img.len, "write_ms": written_ms, "status": js}))
+        })();
+        *self.irc_wait.lock().unwrap() = None;
+        result
+    }
+
     /// The Cresnet master: DMPS3 = OUT MCU pipe 3, CP3 family = IOP pipe 1.
     fn cnet_link(&self) -> Result<(&Arc<Link>, u8), String> {
         if self.iop_expected {
@@ -796,6 +903,13 @@ impl Daemon {
                     leds::shot("net"); // Cresnet traffic
                 }
                 if r == Role::Out && pipe == ports::PIPE {
+                    if let Some(rep) = ircfw::reply(&p) {
+                        if let Some(tx) = self.irc_wait.lock().unwrap().as_ref() {
+                            if tx.send(rep).is_ok() {
+                                return;
+                            }
+                        }
+                    }
                     if let Some(ev) = ports::event(&p) {
                         if ev["ev"] == "ir_raw" {
                             self.ir_raw_part(&ev);
@@ -1073,7 +1187,11 @@ impl Daemon {
                     "mark_low" => (0x12, Some(on.ok_or("irc mark_low: no value")?)),
                     "raw" => (0x13, Some(on.ok_or("irc raw: no value")?)),
                     "reports" => (0x14, Some(on.ok_or("irc reports: no value")?)),
-                    op => return Err(format!("irc: unknown op {:?} (info, mark_low, raw, reports)", op)),
+                    "status" => (ircfw::SUB_STATUS, None),
+                    "reset" => (ircfw::SUB_RESET, None),
+                    "rollback" => (ircfw::SUB_ROLLBACK, None),
+                    "update" => return self.irc_update(req),
+                    op => return Err(format!("irc: unknown op {:?} (info, mark_low, raw, reports, status, reset, rollback, update)", op)),
                 };
                 let pk = ports::irc_command(sub, arg);
                 self.link("out")?.send(ports::PIPE, &pk)?;
@@ -1372,6 +1490,7 @@ fn serve(path: &str, group: Option<&str>) -> i32 {
         ir_queues: Mutex::new(HashMap::new()),
         rc5_toggle: std::sync::atomic::AtomicBool::new(false),
         ir_raw: Mutex::new((0, Vec::new())),
+        irc_wait: Mutex::new(None),
         joins: {
             let (m, errs, files) = joinmap::JoinMap::load_layers(&profiles);
             for e in errs.iter().take(20) {
