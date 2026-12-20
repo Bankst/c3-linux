@@ -4,7 +4,9 @@
 //!   ID 0x10 COM: type 0x12 comspec, type 0x15 data both ways, digital join
 //!               0 = RTS (host) / CTS (MCU, when reported)
 //!   ID 0x11 IR out: type 0x16 `PORT SUB ...` (0 play, 1 stop, 3 serial)
-//!   ID 0x13 IR in: type 0x09 `78 AA CC` press, `00 00 00` release
+//!   ID 0x13 IR in: type 0x09 `78 AA CC` press, `00 00 00` release. The
+//!               c3-linux IR controller firmware also sends `79 PP FL NB
+//!               A1 A0 C1 C0 V...` for other protocols (ir_report).
 
 use crate::cresnet::Packet;
 use serde_json::{json, Value};
@@ -275,16 +277,79 @@ pub fn event(p: &Packet) -> Option<Value> {
         (ID_COM, 0x00 | 0x0E) if p.payload.len() >= 2 && p.payload[0] == 0 && p.payload[1] & 0x7f == 0 => {
             Some(json!({"ev": "com_cts", "port": 1, "on": p.payload[1] & 0x80 == 0}))
         }
+        (ID_IR_IN, T_IR_IN) if p.payload.len() >= 8 && p.payload[0] == 0x79 => ir_report(&p.payload),
+        (ID_IR_IN, T_IR_IN) if p.payload.len() >= 4 && p.payload[0] == 0x7A => {
+            // c3-linux IR controller firmware, raw mode: one part of a frame
+            let times: Vec<u16> = p.payload[4..].chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+            Some(json!({"ev": "ir_raw", "seq": p.payload[1], "part": p.payload[2], "last": p.payload[3] & 1 != 0, "times": times}))
+        }
+        (ID_IR_IN, T_IR_IN) if p.payload.len() >= 2 && p.payload[0] == 0x7F => {
+            // c3-linux IR controller firmware: the reply to an irc command
+            let data = &p.payload[2..];
+            Some(json!({"ev": "irc", "sub": p.payload[1], "data": crate::state::hex(data), "text": String::from_utf8_lossy(data)}))
+        }
         (ID_IR_IN, T_IR_IN) if p.payload.len() >= 3 => {
             let (aa, cc) = (p.payload[1] as u16, p.payload[2] as u16);
             if p.payload[0] == 0 {
                 return Some(json!({"ev": "ir_in", "press": false}));
             }
             let v = ((aa & 3) << 6) | (((aa >> 3) & 7) << 8) | (cc & 3) | (((cc >> 3) & 7) << 2) | (((cc >> 7) & 1) << 5);
-            Some(json!({"ev": "ir_in", "press": true, "code": v, "address": v >> 6, "command": v & 0x3f, "raw": crate::state::hex(&p.payload)}))
+            Some(json!({"ev": "ir_in", "press": true, "protocol": "rc5", "code": v, "address": v >> 6, "command": v & 0x3f, "raw": crate::state::hex(&p.payload)}))
         }
         _ => None,
     }
+}
+
+/// A command to the c3-linux IR controller firmware: type 0x16 with port
+/// 0xC3, which the OUT MCU forwards unchanged. The reply comes as an
+/// "irc" event.
+pub fn irc_command(sub: u8, arg: Option<u8>) -> Packet {
+    let mut d = vec![0xC3, sub];
+    d.extend(arg);
+    Packet::new(ID_IR_OUT, T_IR, &d)
+}
+
+/// A Pronto code from the mark and space times (us) of a learned frame.
+/// The receiver gives no carrier, so it uses 38 kHz, the most common. The
+/// frame is the repeat part: a press plays it once, a hold repeats it.
+pub fn pronto_from_times(times: &[u16]) -> String {
+    let freq_word = 0x6Du32; // 4145146 / 38000
+    let cycles = |us: u32| ((us as u64 * 38_000 + 500_000) / 1_000_000).clamp(1, 0xFFFF) as u32;
+    let mut c: Vec<u32> = times.iter().map(|&t| cycles(t as u32)).collect();
+    if c.len() % 2 == 1 {
+        // The frame ends with a mark: add the gap to the next frame.
+        let frame_us: u32 = times.iter().map(|&t| t as u32).sum();
+        c.push(cycles(frame_us.max(25_000).min(65_000)));
+    }
+    let mut out = format!("0000 {:04X} 0000 {:04X}", freq_word, c.len() / 2);
+    for v in c {
+        out.push_str(&format!(" {:04X}", v));
+    }
+    out
+}
+
+/// The protocol names of the IR controller firmware (irc-fw irdecode.h).
+const IR_PROTOCOLS: [&str; 9] = ["none", "nec", "rc5", "rc6", "sony", "samsung", "jvc", "sharp", "panasonic"];
+
+/// A key report of the c3-linux IR controller firmware: `79 PP FL NB A1
+/// A0 C1 C0 V...` (protocol, flags: bit 0 repeat, bit 1 toggle, data
+/// bits, address, command, the data bits in send order).
+fn ir_report(d: &[u8]) -> Option<Value> {
+    let protocol = IR_PROTOCOLS.get(d[1] as usize).copied().unwrap_or("unknown");
+    let bits = d[3] as usize;
+    let value = &d[8..d.len().min(8 + (bits + 7) / 8)];
+    Some(json!({
+        "ev": "ir_in",
+        "press": true,
+        "protocol": protocol,
+        "address": u16::from_be_bytes([d[4], d[5]]),
+        "command": u16::from_be_bytes([d[6], d[7]]),
+        "repeat": d[2] & 1 != 0,
+        "toggle": (d[2] >> 1) & 1,
+        "bits": bits,
+        "code": crate::state::hex(value).to_uppercase(),
+        "raw": crate::state::hex(d),
+    }))
 }
 
 #[cfg(test)]
@@ -315,6 +380,37 @@ mod tests {
         let e = event(&p).unwrap();
         assert_eq!(e["address"], 5);
         assert_eq!(e["command"], 0x2a);
+    }
+
+    #[test]
+    fn ir_report_decode() {
+        // NEC 0x88/0x18 (a Topping power key): 32 bits 11EE18E7
+        let p = Packet::new(0x13, 0x09, &[0x79, 1, 0, 32, 0, 0x88, 0, 0x18, 0x11, 0xEE, 0x18, 0xE7]);
+        let e = event(&p).unwrap();
+        assert_eq!(e["protocol"], "nec");
+        assert_eq!(e["address"], 0x88);
+        assert_eq!(e["command"], 0x18);
+        assert_eq!(e["code"], "11EE18E7");
+        assert_eq!(e["repeat"], false);
+        // the stock RC5 report and release stay as they were
+        let e = event(&Packet::new(0x13, 0x09, &[0x78, 0x09, 0x92])).unwrap();
+        assert_eq!((e["protocol"].as_str(), e["address"].as_u64(), e["command"].as_u64()), (Some("rc5"), Some(5), Some(42)));
+        assert_eq!(event(&Packet::new(0x13, 0x09, &[0, 0, 0])).unwrap()["press"], false);
+    }
+
+    #[test]
+    fn irc_firmware_events() {
+        let e = event(&Packet::new(0x13, 0x09, &[0x7A, 5, 1, 1, 0x23, 0x28, 0x02, 0x30])).unwrap();
+        assert_eq!(e["ev"], "ir_raw");
+        assert_eq!(e["times"], json!([9000, 560]));
+        assert_eq!(e["last"], true);
+        let e = event(&Packet::new(0x13, 0x09, &[0x7F, 0x11, b'c', b'3'])).unwrap();
+        assert_eq!((e["ev"].as_str(), e["sub"].as_u64(), e["text"].as_str()), (Some("irc"), Some(0x11), Some("c3")));
+        assert_eq!(irc_command(0x12, Some(1)).encode(), vec![0x11, 0x04, 0x16, 0xC3, 0x12, 0x01]);
+        // a learned NEC start: 9000 us at 38 kHz = 342 cycles
+        let p = pronto_from_times(&[9000, 4500, 560]);
+        assert!(p.starts_with("0000 006D 0000 0002 0156 00AB 0015 "));
+        assert!(ir_pronto(DMPS3_IR, &p, 1).is_ok());
     }
 
     #[test]

@@ -79,6 +79,9 @@
 //!   A short press (the header and min_repeat repeats). With "hold":true the code
 //!   repeats until ir_stop or the next code. The codes of a port play in order (irq.rs).
 //!   {"cmd":"ir_stop"}   {"cmd":"ir_serial","baud":9600,"text":"..."}
+//!   {"cmd":"irc","op":"info"|"mark_low"|"raw"|"reports","value":bool}: commands to the
+//!   c3-linux IR controller firmware (DMPS3). Events {"ev":"irc"}, and in raw mode
+//!   {"ev":"ir_learn","times_us":[...],"pronto":"..."} for each received frame.
 //! Port events: {"ev":"com_rx","text","hex"}, {"ev":"com_cts","on"},
 //! {"ev":"ir_in","press":true,"address","command","code"} / {"ev":"ir_in","press":false}.
 //! Named signals come from the tables in /usr/local/share/c3hwd (joinmap.rs). Events of a
@@ -171,6 +174,9 @@ struct Daemon {
     relays: Mutex<[bool; iop::RELAYS as usize]>,
     /// The queue of each IR output port, by Cresnet ID and port.
     ir_queues: Mutex<HashMap<(u8, u8), Sender<irq::Job>>>,
+    /// The raw frame of the IR controller firmware that is being put
+    /// together (frame number, times in us).
+    ir_raw: Mutex<(u8, Vec<u16>)>,
     /// The RC5 toggle bit: it changes with each new press.
     rc5_toggle: std::sync::atomic::AtomicBool,
 }
@@ -622,6 +628,29 @@ impl Daemon {
         tx.send(job).map_err(|_| "the IR queue stopped".to_string())
     }
 
+    /// Puts the raw parts of a learned frame together. The last part
+    /// publishes {"ev":"ir_learn","times_us":[...],"pronto":"..."}.
+    fn ir_raw_part(&self, ev: &Value) {
+        let seq = ev["seq"].as_u64().unwrap_or(0) as u8;
+        let part = ev["part"].as_u64().unwrap_or(0);
+        let times: Vec<u16> = ev["times"].as_array().map(|a| a.iter().filter_map(|v| v.as_u64()).map(|v| v as u16).collect()).unwrap_or_default();
+        let done = {
+            let mut raw = self.ir_raw.lock().unwrap();
+            if part == 0 || raw.0 != seq {
+                *raw = (seq, Vec::new());
+            }
+            raw.1.extend(times);
+            if ev["last"].as_bool() == Some(true) {
+                Some(std::mem::take(&mut raw.1))
+            } else {
+                None
+            }
+        };
+        if let Some(t) = done {
+            self.publish(json!({"ev": "ir_learn", "times_us": t, "pronto": ports::pronto_from_times(&t)}));
+        }
+    }
+
     /// The Cresnet master: DMPS3 = OUT MCU pipe 3, CP3 family = IOP pipe 1.
     fn cnet_link(&self) -> Result<(&Arc<Link>, u8), String> {
         if self.iop_expected {
@@ -768,6 +797,10 @@ impl Daemon {
                 }
                 if r == Role::Out && pipe == ports::PIPE {
                     if let Some(ev) = ports::event(&p) {
+                        if ev["ev"] == "ir_raw" {
+                            self.ir_raw_part(&ev);
+                            return;
+                        }
                         let port_data = ev["ev"] != "com_cts";
                         self.publish(ev);
                         if port_data {
@@ -1026,6 +1059,25 @@ impl Daemon {
                 let ms = code.min_time.as_millis() as u64;
                 self.ir_queue(l, t, irq::Job::Play { code, hold })?;
                 Ok(json!({"sent": sent, "hold": hold, "min_ms": ms}))
+            }
+            "irc" => {
+                // Commands to the c3-linux IR controller firmware of the
+                // DMPS3 (irc-fw). The reply comes as an "irc" event.
+                if self.iop_expected {
+                    return Err("irc: only the DMPS3 IR controller".into());
+                }
+                let on = req["value"].as_bool().map(|b| b as u8);
+                let (sub, arg) = match req["op"].as_str().unwrap_or("info") {
+                    // Subs from 0x11: the stock firmware ignores them.
+                    "info" => (0x11, None),
+                    "mark_low" => (0x12, Some(on.ok_or("irc mark_low: no value")?)),
+                    "raw" => (0x13, Some(on.ok_or("irc raw: no value")?)),
+                    "reports" => (0x14, Some(on.ok_or("irc reports: no value")?)),
+                    op => return Err(format!("irc: unknown op {:?} (info, mark_low, raw, reports)", op)),
+                };
+                let pk = ports::irc_command(sub, arg);
+                self.link("out")?.send(ports::PIPE, &pk)?;
+                Ok(json!({"sent": state::hex(&pk.encode())}))
             }
             "ir_stop" => {
                 let (l, t) = self.ir_target(req)?;
@@ -1319,6 +1371,7 @@ fn serve(path: &str, group: Option<&str>) -> i32 {
         relays: Mutex::new([false; iop::RELAYS as usize]),
         ir_queues: Mutex::new(HashMap::new()),
         rc5_toggle: std::sync::atomic::AtomicBool::new(false),
+        ir_raw: Mutex::new((0, Vec::new())),
         joins: {
             let (m, errs, files) = joinmap::JoinMap::load_layers(&profiles);
             for e in errs.iter().take(20) {

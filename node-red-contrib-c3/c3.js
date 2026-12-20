@@ -645,21 +645,34 @@ module.exports = function (RED) {
     }
     RED.nodes.registerType("c3-ir-out", C3IrOutNode);
 
-    // ---- c3-ir-in: codes from the front IR receiver (RC5) ----
+    // ---- c3-ir-in: codes from the front IR receiver ----
+    // RC5 with the stock IR controller firmware, more protocols with the
+    // c3-linux one. topic: ir/<address>/<command> for RC5, else
+    // ir/<protocol>/<address>/<command>.
     function C3IrInNode(config) {
         RED.nodes.createNode(this, config);
         const node = this;
         const hwd = hwdClient();
         let lastCode = null;
         const me = {
-            keys: ["ev:ir_in"],
+            keys: ["ev:ir_in", "ev:ir_learn"],
             onLink: () => {},
             onEvent: (ev) => {
+                if (ev.ev === "ir_learn") {
+                    // raw mode of the c3-linux IR controller firmware
+                    node.status({ fill: "blue", shape: "dot", text: "learned" });
+                    node.send({ topic: "ir/learn", payload: ev });
+                    return;
+                }
                 if (ev.ev !== "ir_in") return;
                 if (ev.press) lastCode = ev;
                 const e = ev.press ? ev : { ...(lastCode || {}), press: false };
-                node.status({ fill: ev.press ? "green" : "grey", shape: "dot", text: ev.press ? `addr ${ev.address} cmd ${ev.command}` : "released" });
-                node.send({ topic: `ir/${e.address}/${e.command}`, payload: e });
+                const proto = e.protocol || "rc5";
+                const where = `${e.address}/${e.command}`;
+                const text = ev.press ? `${proto} ${where}` : "released";
+                node.status({ fill: ev.press ? "green" : "grey", shape: "dot", text });
+                const topic = proto === "rc5" ? `ir/${where}` : `ir/${proto}/${where}`;
+                node.send({ topic, payload: e });
             },
         };
         hwd.listeners.add(me);

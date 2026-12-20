@@ -488,7 +488,8 @@
     <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
 </script>
 <script type="text/html" data-help-name="c3-ir-in">
-    <p>Codes from the front panel IR receiver (decoded by the IR controller, RC5-style address and command).</p>
+    <p>Codes from the front panel IR receiver. With the stock IR controller firmware: RC5 only. With the c3-linux IR controller firmware: NEC, Samsung, JVC, Panasonic, Sharp, Sony, RC5 and RC6, with <code>protocol</code> in the payload.</p>
+    <p>Learning (c3-linux IR controller firmware only): send <code>{"cmd":"irc","op":"raw","value":true}</code> with a <i>c3-command</i> node, then press a key of any remote. The node sends <code>topic</code> <code>ir/learn</code> with <code>payload.pronto</code>, a code for <i>c3-ir-out</i>.</p>
     <h3>Outputs</h3>
     <dl class="message-properties">
         <dt>payload <span class="property-type">object</span></dt><dd><code>{press, address, command, code}</code>; one message on press and one on release. <code>topic</code> is <code>ir/address/command</code>.</dd>
