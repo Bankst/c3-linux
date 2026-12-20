@@ -212,7 +212,8 @@ pub fn ir_code(t: IrTarget, freq_hz: f64, header: &[u32], repeat: &[u32], min_re
     let all: Vec<u32> = header.iter().chain(repeat.iter()).map(|&d| d.clamp(1, 65535)).collect();
     let (table, idx) = quantize(&all);
     let mut p = vec![t.port, 0x00, 0x00, 0x00, cc as u8, (header.len() / 2) as u8, (repeat.len() / 2) as u8];
-    p.push(((min_repeat.min(15)) << 4) | table.len() as u8);
+    // A least repeat count of 0 means 4 to the IR controller.
+    p.push(((min_repeat.clamp(1, 15)) << 4) | table.len() as u8);
     for t in &table {
         p.extend((*t as u16).to_be_bytes());
     }
@@ -222,10 +223,11 @@ pub fn ir_code(t: IrTarget, freq_hz: f64, header: &[u32], repeat: &[u32], min_re
     if p.len() + 1 > 255 {
         return Err("IR code too long for one packet".into());
     }
-    // Durations are carrier cycles, or microseconds with no carrier.
+    // Durations are carrier cycles, or 0.5 us units with no carrier (the
+    // IR controller then uses a 2 MHz time base).
     let secs = |cycles: &[u32]| {
         let n: u32 = cycles.iter().map(|&d| d.clamp(1, 65535)).sum();
-        Duration::from_secs_f64(n as f64 / if freq_hz > 0.0 { freq_hz } else { 1e6 })
+        Duration::from_secs_f64(n as f64 / if freq_hz > 0.0 { freq_hz } else { NO_CARRIER_HZ })
     };
     let (head, rep) = (secs(header), secs(repeat));
     let repeats = if repeat.is_empty() { 0 } else { min_repeat.clamp(1, 15) as u32 };
@@ -253,9 +255,12 @@ pub fn ir_pronto(t: IrTarget, s: &str, min_repeat: u8) -> Result<IrCode, String>
     ir_code(t, freq, &w[4..4 + n1], &w[4 + n1..4 + n1 + n2], min_repeat)
 }
 
+/// The time base of a code with no carrier (CC = 0).
+const NO_CARRIER_HZ: f64 = 2_000_000.0;
+
 /// Durations in microseconds (mark, space, ...).
 pub fn ir_us(t: IrTarget, freq_hz: f64, header_us: &[f64], repeat_us: &[f64], min_repeat: u8) -> Result<IrCode, String> {
-    let f = if freq_hz > 0.0 { freq_hz } else { 1_000_000.0 };
+    let f = if freq_hz > 0.0 { freq_hz } else { NO_CARRIER_HZ };
     let cyc = |v: &[f64]| v.iter().map(|&u| (u * f / 1e6).round().max(1.0) as u32).collect::<Vec<_>>();
     ir_code(t, freq_hz, &cyc(header_us), &cyc(repeat_us), min_repeat)
 }
