@@ -16,6 +16,10 @@
  *   PB8  TIM4_CH3: IR receiver (active low)
  *   PB10-PB14  IR port enables, active high (port 0 = PB10)
  *
+ * The app runs from slot A or B (slots.h). A new image that is not
+ * confirmed yet runs with the window watchdog: a hang resets the IRC and
+ * uses one of its tries.
+ *
  * The gate timer TIM2 counts the update events of TIM3 (internal trigger
  * ITR2), so one TIM2 count is one carrier or time base cycle. The stock
  * firmware counts the carrier on pin PA0 instead, which needs a wire
@@ -28,11 +32,17 @@
 #include "irtx.h"
 #include "link.h"
 #include "proto.h"
+#include "slots.h"
 #include "stm32f103.h"
 
 #define RX_MAX 256          /* times in one received frame */
 #define RX_GAP_US 5500      /* a space this long ends a frame */
 #define ATTENTION_REPEAT_MS 200
+/* A new image with no packet from the OUT in this time resets, and so
+ * uses one of its tries. It must be shorter than the 2 s that the OUT
+ * waits at its start, and c3hwd asks for the status at once after an
+ * update. */
+#define TRIAL_MS 1000
 
 static uint32_t sysclk = 8000000;   /* updated by clock_init */
 static volatile uint32_t ms;
@@ -428,14 +438,40 @@ void tim4_isr(void)
 	}
 }
 
+/* ---- window watchdog (new images only) ---- */
+
+static uint8_t wdg_on;
+
+/* About 58 ms at PCLK1 36 MHz (4096 x 8 x 64 cycles). A page erase takes
+ * up to 40 ms: slots.c kicks the watchdog before each one. */
+static void wdg_start(void)
+{
+	RCC_APB1ENR |= RCC_APB1_WWDG;
+	WWDG_CFR = (3u << 7) | 0x7Fu;  /* prescaler 8, no window */
+	WWDG_CR = 0xFF;
+	wdg_on = 1;
+}
+
+void hw_wdg_kick(void)
+{
+	if (wdg_on)
+		WWDG_CR = 0xFF;
+}
+
 /* ---- reset and loader ---- */
 
 static void wwdg_reset(void)
 {
+	volatile uint32_t n;
+
 	irq_off();
 	RCC_APB1ENR |= RCC_APB1_WWDG;
-	WWDG_CR = 0xCF;  /* enable, counter 0x4F: reset in about 2 ms */
-	delay_us(20000);
+	/* Enable, counter 0x4F: reset in about 2 ms (15 ms with the
+	 * prescaler of wdg_start). */
+	WWDG_CR = 0xCF;
+	/* Not delay_us: hw_reset clears the start of RAM (sysclk). */
+	for (n = 0; n < 2000000u; n++)
+		;
 	SCB_AIRCR = 0x05FA0004u; /* still here: SYSRESETREQ */
 	for (;;)
 		;
@@ -458,6 +494,12 @@ void hw_enter_loader(void)
 
 void hw_reset(void)
 {
+	/* No old loader marker in RAM: a plain reset starts the app. */
+	volatile uint32_t *ram = (volatile uint32_t *)0x20000000u;
+
+	irq_off();
+	ram[0] = 0;
+	ram[1] = 0;
 	wwdg_reset();
 }
 
@@ -478,18 +520,21 @@ int main(void)
 	clock_init();
 	gpio_init();
 	link_reset();
-	proto_init(&pr);
+	proto_init(&pr, SCB_VTOR == SLOT_B ? 1 : 0);
 	i2c_init();
 	rx_init();
 	/* SysTick lowest. No independent watchdog: if it ran on after a
 	 * reset, it would break the upload of the stock image by the
 	 * loader (IRPROG), which is the way back. */
 	SCB_SHPR3 = (SCB_SHPR3 & 0x00FFFFFFu) | 0xF0000000u;
+	if (!pr.confirmed)
+		wdg_start();
 	irq_on();
 
 	for (;;) {
 		uint32_t now = ms;
 
+		hw_wdg_kick();
 		if (!ready_sent && now >= 10) {
 			link_send(ready, sizeof(ready));
 			ready_sent = 1;
@@ -502,6 +547,10 @@ int main(void)
 			rx_ready = 0;
 		}
 		proto_poll(&pr, now);
+		if (pr.reset_req && link_idle())
+			hw_reset();
+		if (!pr.confirmed && now >= TRIAL_MS)
+			hw_reset();
 		if (link_poll()) {
 			attention_pulse();
 			last_pulse = now;

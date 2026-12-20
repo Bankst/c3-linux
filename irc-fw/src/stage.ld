@@ -1,23 +1,21 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * The app of the IR controller. The stock loader is in 0x08000000 to
- * 0x080037FF and must stay. The last flash page (0x0801FC00) is the
- * settings page of the stock firmware: keep it free.
+ * The start stage: 2 KiB at 0x08003800, where the stock loader starts the
+ * app. The stock app header stays at 0x080038EC.
  */
 MEMORY
 {
-	FLASH (rx) : ORIGIN = 0x08003800, LENGTH = 0x1C400
+	FLASH (rx) : ORIGIN = 0x08003800, LENGTH = 0x800
 	RAM (rwx)  : ORIGIN = 0x20000000, LENGTH = 20K
 }
 
-ENTRY(reset_handler)
+ENTRY(stage_reset)
 
 SECTIONS
 {
 	.text :
 	{
 		KEEP(*(.vectors))
-		/* The app header follows the 59 vectors, as in the stock image. */
 		ASSERT(. == ORIGIN(FLASH) + 0xEC, "the vector table must be 59 entries");
 		KEEP(*(.app_header))
 		ASSERT(. == ORIGIN(FLASH) + 0x110, "the app header must be 36 bytes");
@@ -45,5 +43,4 @@ SECTIONS
 	} > RAM
 
 	_stack_top = ORIGIN(RAM) + LENGTH(RAM);
-	ASSERT(_bss_end + 2K <= _stack_top, "less than 2 KiB of stack")
 }

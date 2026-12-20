@@ -126,3 +126,8 @@ int link_tx_pending(void)
 {
 	return out_len != 0;
 }
+
+int link_idle(void)
+{
+	return out_len == 0 && txq_tail == txq_head;
+}

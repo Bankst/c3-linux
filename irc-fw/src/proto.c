@@ -9,8 +9,13 @@
  * exactly this version (OUT: major 1, minor 2456, build 42). */
 static const char identify_text[] = "IRController [v1.2456.00042]";
 
-void proto_init(struct proto *p)
+void proto_init(struct proto *p, int slot)
 {
+	p->slot = (int8_t)slot;
+	p->confirmed = (slot_info(slot, 0, 0) & SLOT_CONFIRMED) != 0;
+	p->updating = 0;
+	p->upd.active = 0;
+	p->reset_req = 0;
 	p->have_pending = 0;
 	p->pending_stop = 0;
 	p->serial_on = 0;
@@ -51,7 +56,99 @@ static void send_c3_reply(uint8_t sub, const uint8_t *data, int len)
 	hw_send(out, n);
 }
 
-static void c3_command(struct proto *p, const uint8_t *b, int n)
+static uint32_t le32(const uint8_t *b)
+{
+	return b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 |
+	       (uint32_t)b[3] << 24;
+}
+
+/* The update ended or failed: key reports as before. */
+static void update_done(struct proto *p)
+{
+	if (p->updating)
+		p->keys.enabled = p->keys_saved;
+	p->updating = 0;
+}
+
+static void slot_status(struct proto *p)
+{
+	uint8_t r[9];
+	uint16_t seq;
+	int s;
+
+	r[0] = (uint8_t)p->slot;
+	for (s = 0; s < 2; s++) {
+		r[1 + 4 * s] = (uint8_t)slot_info(s, &seq, &r[4 + 4 * s]);
+		r[2 + 4 * s] = (uint8_t)seq;
+		r[3 + 4 * s] = (uint8_t)(seq >> 8);
+	}
+	send_c3_reply(0x1A, r, sizeof(r));
+}
+
+#define UPDATE_IDLE_MS 5000
+
+static void update_command(struct proto *p, const uint8_t *b, int n,
+			   uint32_t now)
+{
+	uint8_t sub = b[4], r[3];
+	int st;
+
+	p->upd_ms = now;
+	/* A reset (or rollback) is coming: no more flash changes. */
+	if (p->reset_req && sub != 0x19) {
+		p->upd.active = 0;
+		update_done(p);
+		r[0] = UPD_STATE;
+		r[1] = r[2] = 0;
+		send_c3_reply(sub, r, sub == 0x16 ? 3 : 1);
+		return;
+	}
+	switch (sub) {
+	case 0x15:
+		/* No flash work while a code plays: the CPU stops then. */
+		if (n < 17)
+			st = UPD_LEN;
+		else if (hw_tx_busy())
+			st = UPD_STATE;
+		else
+			st = upd_begin(&p->upd, p->slot, le32(b + 5), le32(b + 9),
+				       le32(b + 13));
+		if (st != UPD_OK)
+			update_done(p);
+		if (st == UPD_OK && !p->updating) {
+			/* No key reports: the OUT must not wait for a read
+			 * while the flash stops the CPU. */
+			p->keys_saved = p->keys.enabled;
+			p->keys.enabled = 0;
+			p->updating = 1;
+		}
+		break;
+	case 0x16:
+		st = n < 8 ? UPD_LEN :
+			upd_data(&p->upd, b[5] | (uint32_t)b[6] << 8, b + 7, n - 7);
+		if (st != UPD_OK && !p->upd.active)
+			update_done(p);
+		r[1] = (uint8_t)p->upd.next;
+		r[2] = (uint8_t)(p->upd.next >> 8);
+		r[0] = (uint8_t)st;
+		send_c3_reply(sub, r, 3);
+		return;
+	case 0x17:
+		st = upd_end(&p->upd, p->slot);
+		update_done(p);
+		break;
+	default: /* 0x19 */
+		st = slot_rollback(p->slot) ? UPD_OK : UPD_SLOT;
+		if (st == UPD_OK)
+			p->reset_req = 1;
+		break;
+	}
+	r[0] = (uint8_t)st;
+	send_c3_reply(sub, r, 1);
+}
+
+static void c3_command(struct proto *p, const uint8_t *b, int n,
+		       uint32_t now)
 {
 	uint8_t sub = b[4];
 	uint8_t arg = n > 5 ? b[5] : 0;
@@ -78,6 +175,19 @@ static void c3_command(struct proto *p, const uint8_t *b, int n)
 		p->keys.enabled = arg ? 1 : 0;
 		send_c3_reply(sub, &p->keys.enabled, 1);
 		return;
+	case 0x15:
+	case 0x16:
+	case 0x17:
+	case 0x19:
+		update_command(p, b, n, now);
+		return;
+	case 0x18:
+		p->reset_req = 1;
+		send_c3_reply(sub, &p->reset_req, 0);
+		return;
+	case 0x1A:
+		slot_status(p);
+		return;
 	default:
 		return;
 	}
@@ -94,12 +204,12 @@ static void start(struct proto *p, const struct irtx_code *c, int stop)
 	hw_tx_start(&p->seq, &p->active, p->mark_low);
 }
 
-static void ir_packet(struct proto *p, const uint8_t *b, int n)
+static void ir_packet(struct proto *p, const uint8_t *b, int n, uint32_t now)
 {
 	uint8_t port = b[3], sub = b[4];
 
 	if (port == PORT_C3) {
-		c3_command(p, b, n);
+		c3_command(p, b, n, now);
 		return;
 	}
 	switch (sub) {
@@ -137,9 +247,12 @@ static void ir_packet(struct proto *p, const uint8_t *b, int n)
 
 void proto_packet(struct proto *p, const uint8_t *b, int n, uint32_t now)
 {
-	(void)now;
 	if (n < 3)
 		return;
+	/* A packet from the OUT: the link works, so a new image is good. If
+	 * the write fails, the next packet tries again. */
+	if (!p->confirmed)
+		p->confirmed = (uint8_t)slot_confirm(p->slot);
 	switch (b[2]) {
 	case 0x03:
 		if (n >= 4 && b[3] == 0x01)
@@ -155,7 +268,7 @@ void proto_packet(struct proto *p, const uint8_t *b, int n, uint32_t now)
 		return;
 	case 0x16:
 		if (n >= 5)
-			ir_packet(p, b, n);
+			ir_packet(p, b, n, now);
 		return;
 	case 0x18:
 		if (n >= 5 && b[3] == 0x07) {
@@ -176,6 +289,11 @@ void proto_packet(struct proto *p, const uint8_t *b, int n, uint32_t now)
 
 void proto_poll(struct proto *p, uint32_t now)
 {
+	/* The sender gave up: stop the update, key reports as before. */
+	if (p->updating && now - p->upd_ms > UPDATE_IDLE_MS) {
+		p->upd.active = 0;
+		update_done(p);
+	}
 	if (!hw_tx_busy()) {
 		if (p->have_pending) {
 			p->have_pending = 0;

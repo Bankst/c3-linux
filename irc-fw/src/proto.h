@@ -22,6 +22,19 @@
  *     SUB 12 P              gate level of a mark: 0 high (default), 1 low
  *     SUB 13 R              raw mode (learning) off/on
  *     SUB 14 E              key reports off/on
+ *     SUB 15 BASE LEN CRC   update: start (32-bit little endian each).
+ *                           Reply `7F 15 ST` (ST: UPD_* of slots.h)
+ *     SUB 16 OFF DATA...    update: the next part (16-bit offset, an even
+ *                           number of bytes). Reply `7F 16 ST NEXT(16)`
+ *     SUB 17                update: check and commit. Reply `7F 17 ST`
+ *     SUB 18                reset (after the reply was read)
+ *     SUB 19                rollback: the other slot starts after a
+ *                           reset (reset after the reply). `7F 19 ST`
+ *     SUB 1A                slot status: `7F 1A RUN` and for slot A and
+ *                           B: flags (SLOT_*), seq (16), tries
+ *
+ * The first packet from the OUT confirms a new image (slots.h). An update
+ * with no packet for 5 s stops, and the key reports come back.
  */
 #ifndef PROTO_H
 #define PROTO_H
@@ -30,8 +43,9 @@
 
 #include "irkeys.h"
 #include "irtx.h"
+#include "slots.h"
 
-#define FW_INFO "c3-linux irc 0.1"
+#define FW_INFO "c3-linux irc " FW_VERSION
 
 struct proto {
 	struct irtx_code active;
@@ -43,6 +57,12 @@ struct proto {
 	struct irtx_seq seq;
 	uint8_t mark_low;       /* gate level of a mark: 0 high, 1 low */
 	struct irkeys keys;
+	int8_t slot;            /* the running slot: 0 A, 1 B */
+	uint8_t confirmed;
+	struct upd upd;
+	uint8_t updating, keys_saved;
+	uint32_t upd_ms;        /* time of the last update packet */
+	uint8_t reset_req;      /* reset when the link is idle */
 };
 
 /* Hardware side (main.c, or the host tests) */
@@ -53,7 +73,7 @@ void hw_enter_loader(void);
 void hw_reset(void);
 int hw_send(const uint8_t *b, int n);
 
-void proto_init(struct proto *p);
+void proto_init(struct proto *p, int slot);
 void proto_packet(struct proto *p, const uint8_t *b, int n, uint32_t now);
 /* Call often: starts waiting codes and serial passes, ends held keys. */
 void proto_poll(struct proto *p, uint32_t now);

@@ -22,6 +22,7 @@
 #define RCC_APB1ENR   REG(RCC_BASE + 0x1C)
 
 #define RCC_CR_HSION   (1u << 0)
+#define RCC_CR_HSIRDY  (1u << 1)
 #define RCC_CR_HSEON   (1u << 16)
 #define RCC_CR_HSERDY  (1u << 17)
 #define RCC_CR_PLLON   (1u << 24)
@@ -121,6 +122,7 @@
 
 /* Window watchdog */
 #define WWDG_CR       REG(0x40002C00u)
+#define WWDG_CFR      REG(0x40002C04u)
 
 /* Independent watchdog (40 kHz LSI) */
 #define IWDG_KR       REG(0x40003000u)

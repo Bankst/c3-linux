@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
- * Vector table, app header and reset handler of the IR controller app.
+ * Vector table, image header and reset handler of the IR controller app.
  *
- * The stock loader starts the app at 0x08003800: it sets the stack from
- * word 0 and jumps to word 1. The app header follows the 59 vectors at
- * 0x080038EC, with the values of the stock image, because it is not
- * known what the loader reads from it.
+ * The app runs from slot A or slot B (layout.h). The start stage sets the
+ * stack from word 0 of the slot and jumps to word 1. The image header
+ * follows the 59 vectors. The Makefile fills in its length and CRC.
  */
 #include <stdint.h>
 
+#include "slots.h"
 #include "stm32f103.h"
 
 extern uint32_t _data_start, _data_end, _data_load, _bss_start, _bss_end;
@@ -21,6 +21,8 @@ void i2c1_ev_isr(void);
 void i2c1_er_isr(void);
 void systick_isr(void);
 
+static void (*const vectors[59])(void);
+
 void reset_handler(void)
 {
 	uint32_t *src = &_data_load;
@@ -32,7 +34,7 @@ void reset_handler(void)
 	NVIC_ICER(0) = 0xFFFFFFFFu;
 	NVIC_ICER(1) = 0xFFFFFFFFu;
 	SYST_CSR = 0;
-	SCB_VTOR = 0x08003800u;
+	SCB_VTOR = (uint32_t)vectors;
 	for (dst = &_data_start; dst < &_data_end;)
 		*dst++ = *src++;
 	for (dst = &_bss_start; dst < &_bss_end;)
@@ -52,8 +54,8 @@ static void unused_isr(void)
 		irq_disable((int)(ipsr - 16));
 }
 
-/* A fault: reset the IRC. It then starts again through the loader, and
- * the OUT can still restore the stock firmware. */
+/* A fault: reset the IRC. It starts again through the loader and the
+ * stage. A new image that faults uses one of its tries (slots.h). */
 static void fault_isr(void)
 {
 	SCB_AIRCR = 0x05FA0004u; /* SYSRESETREQ */
@@ -97,22 +99,8 @@ static void (*const vectors[59])(void) = {
 	IRQ(42) = unused_isr,
 };
 
-/* The app header (36 bytes) with the stock values: the version 1.2456.42
- * and the word 0x80C9 (0xC9 is the card ID in the upload header of the
- * OUT). The first three words are addresses in the stock image. */
-struct app_header {
-	uint32_t code_end;
-	uint32_t code_start;
-	uint32_t word2;
-	char prefix[4];
-	uint8_t zero[8];
-	uint16_t major, minor, build;
-	uint16_t id;
-	uint32_t zero2;
-};
-
-__attribute__((section(".app_header"), used))
-static const struct app_header header = {
-	0x0800F3E8u, 0x08003910u, 0x0800D0FFu, "IRC", { 0 },
-	1, 2456, 42, 0x80C9u, 0,
+/* The image header. mkimage.py fills in len and crc. */
+__attribute__((section(".img_header"), used))
+static const struct img_header header = {
+	IMG_MAGIC, SLOT_BASE, 0, 0, "irc " FW_VERSION,
 };

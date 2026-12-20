@@ -38,6 +38,8 @@ int link_send(const uint8_t *b, int n);   /* 0 if the queue is full */
  * caller must pulse the attention line. */
 int link_poll(void);
 int link_tx_pending(void);
+/* Nothing queued and nothing waiting for a read. */
+int link_idle(void);
 
 void link_reset(void);
 

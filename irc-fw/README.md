@@ -10,9 +10,13 @@ front IR window. This firmware keeps the stock interface and adds:
   extended) and RC6 mode 0,
 - a raw mode that sends the times of each received frame to Linux, so
   that c3hwd can learn an unknown remote as a Pronto code,
-- a command channel from Linux through the stock OUT firmware.
+- a command channel from Linux through the stock OUT firmware,
+- updates from Linux after the first load by SWD: two app slots, a CRC
+  check, and a fall back to the old image when a new one does not start.
 
 **Status: built and tested on the host only. It has not run on a unit.**
+Nothing in c3-linux installs it yet: the images are not in the root file
+system.
 
 ## Files
 
@@ -23,12 +27,60 @@ front IR window. This firmware keeps the stock interface and adds:
 | `src/proto.c` | The packets of the OUT: identify, enter loader, play, stop, serial, c3 commands |
 | `src/irtx.c` | Play and 1-way serial packets as mark/space steps, and the step sequence |
 | `src/irkeys.c` | Key reports: new key, held key every 480 ms, release after 150 ms, raw frames |
-| `src/main.c` | The hardware: clocks, pins, I2C1 slave, TIM3/TIM2 transmit, TIM4 receive |
-| `src/startup.c`, `src/link.ld` | Vector table, app header, memory layout |
-| `test/` | Host tests: 87 decoder frames (with receiver distortion and jitter), link, packets, transmit, serial, keys |
+| `src/slots.c` | The two app slots, the slot choice at start and the update |
+| `src/main.c` | The hardware: clocks, pins, I2C1 slave, TIM3/TIM2 transmit, TIM4 receive, window watchdog |
+| `src/flash.c` | Flash erase and write (only the slot area) |
+| `src/stage.c`, `src/stage.ld` | The start stage at 0x08003800, with the stock app header |
+| `src/startup.c`, `src/app.ld` | Vector table, image header and memory layout of the app |
+| `src/layout.h` | The flash layout |
+| `tools/mkimage.py` | Writes the length and CRC into an image, makes the SWD file |
+| `test/` | Host tests: 87 decoder frames (with receiver distortion and jitter), link, packets, transmit, serial, keys, slots and updates on a simulated flash (also a power cut at each flash operation) |
 
-Build on the build host: `make test` and `make fw` (out/irc.bin, linked
-at 0x08003800). It needs gcc and arm-none-eabi-gcc.
+Build on the build host: `make test` and `make fw`. It needs gcc,
+python3 and arm-none-eabi-gcc. `make fw` gives:
+
+| File | What |
+|---|---|
+| `out/irc-swd.bin` | The first load by SWD at 0x08003800: the stage, slot A with its state, an empty slot B |
+| `out/irc-a.bin`, `out/irc-b.bin` | The app for slot A and for slot B, for updates from Linux |
+| `out/stage.bin` | The stage alone (in irc-swd.bin) |
+
+## Flash layout
+
+| Address | Size | What |
+|---|---|---|
+| 0x08000000 | 14 KiB | Stock loader. Never written |
+| 0x08003800 | 2 KiB | Start stage. The stock loader starts it. Written only by SWD |
+| 0x08004000 | 48 KiB | Slot A: app image, state in the last page |
+| 0x08010000 | 48 KiB | Slot B: app image, state in the last page |
+| 0x0801C000 | 15 KiB | Free |
+| 0x0801FC00 | 1 KiB | Settings page of the stock firmware. Never written |
+
+The stage starts the bootable slot with the highest sequence number. A
+slot is bootable when its image has a good CRC, the update of it was
+complete, and the image is confirmed or has a try left. A new image is
+confirmed by its first packet from the OUT. Until then it runs with the
+window watchdog (about 58 ms), it resets itself when no packet comes
+within 1 s, and each start uses one of 3 tries. So a new image that
+faults, hangs or does not talk to the OUT falls back to the old image
+after 3 starts. A rollback goes only to a confirmed image. With no bootable slot, the stage enters the
+stock loader, so the OUT can upload the stock image.
+
+The update (c3hwd `{"cmd":"irc","op":"update"}`, see `c3hwd/src/ircfw.rs`):
+
+1. c3hwd asks for the slot status and takes the image of the slot that
+   does not run (irc-a.bin or irc-b.bin).
+2. Begin: the firmware erases the state page of that slot.
+3. The image in parts of 128 bytes (option `chunk`, up to 250), each with
+   a reply. Each page is erased when the first part for it comes.
+4. End: the firmware checks the image (header, CRC) and writes the next
+   sequence number.
+5. Reset. The stage starts the new image. The status request of c3hwd is
+   its first packet and confirms it.
+
+A power cut at any time leaves the old image bootable (host test). The
+CPU stops while the flash is busy, so the firmware does not start an
+update while a code plays, and it sends no key reports during it.
 
 ## Interface (kept from the stock firmware)
 
@@ -59,13 +111,21 @@ not in this repository).
 | `xx LL 16 C3 12 P` | from Linux | Gate level of a mark: 0 high (default), 1 low |
 | `xx LL 16 C3 13 R` | from Linux | Raw mode off/on |
 | `xx LL 16 C3 14 E` | from Linux | Key reports off/on |
+| `xx LL 16 C3 15 BASE LEN CRC` | from Linux | Update begin (32-bit little endian each). Reply `7F 15 ST` |
+| `xx LL 16 C3 16 OFF DATA...` | from Linux | Update part (16-bit offset). Reply `7F 16 ST NEXT`, with the next offset |
+| `xx LL 16 C3 17` | from Linux | Update end: check and commit. Reply `7F 17 ST` |
+| `xx LL 16 C3 18` | from Linux | Reset after the reply |
+| `xx LL 16 C3 19` | from Linux | Rollback: the other slot starts after a reset. Reply `7F 19 ST` |
+| `xx LL 16 C3 1A` | from Linux | Slot status: `7F 1A RUN` and for each slot flags, sequence (16 bit), tries |
 
 The OUT forwards type 0x16 from Linux to the IRC unchanged, and type 0x09
 from the IRC to Linux with its full length (both code-proven in the OUT
 firmware). The stock IRC firmware ignores subs above 4, so a c3 command
 with no reply means that the stock firmware runs. c3hwd: `{"cmd":"irc",
-"op":"info"|"mark_low"|"raw"|"reports","value":bool}`, events `irc`,
-`ir_learn` (with a Pronto code at 38 kHz).
+"op":"info"|"mark_low"|"raw"|"reports","value":bool}`, `"op":"status"|
+"reset"|"rollback"`, `"op":"update","dir":DIR`, events `irc`,
+`ir_learn` (with a Pronto code at 38 kHz). ST is 0 for good, else
+`UPD_*` in `src/slots.h`.
 
 ## Differences from the stock firmware
 
@@ -79,15 +139,17 @@ with no reply means that the stock firmware runs. c3hwd: `{"cmd":"irc",
 - The receiver measures in 1 us steps with 16-bit wrap handled. The stock
   decoder lost about 1 frame in 10 at the timer wrap.
 - No RTOS, no IRC console, no settings page, no factory test.
-- No independent watchdog for the main loop. If a software-started IWDG
-  ran on after a reset, it would break the upload of the stock image by
-  the loader (IRPROG). Check this on a unit before adding one.
+- No independent watchdog. If a software-started IWDG ran on after a
+  reset, it would break the upload of the stock image by the loader
+  (IRPROG). A new image uses the window watchdog until it is confirmed:
+  a reset stops the window watchdog.
 
 ## Loading it (SWD), and the way back
 
-Linux cannot load it: the OUT uploads only its own embedded stock image
-(IRPROG, or at its start when the version reply is wrong). Loading needs
-an SWD probe (for example an ST-Link) on the IRC: SWDIO = PA13, SWCLK =
+Linux cannot do the first load: the OUT uploads only its own embedded
+stock image (IRPROG, or at its start when the version reply is wrong).
+After the first load, updates come from Linux (see above). The first load
+needs an SWD probe (for example an ST-Link) on the IRC: SWDIO = PA13, SWCLK =
 PA14, GND, 3.3 V reference, and NRST if available. The pads on the board
 are not known yet.
 
@@ -97,7 +159,10 @@ Rules:
    Removing it erases the whole flash, also the loader. Without the
    loader, the OUT can no longer restore the stock image.
 2. Back up the whole flash first.
-3. Erase and write only 0x08003800-0x0801FBFF. Keep the loader and the
+3. Look at the loader in the backup (0x08000000-0x080037FF) before you
+   write: find out whether it checks the app (header, CRC) before it
+   starts it. If it does, the stage must pass that check.
+4. Erase and write only 0x08003800-0x0801FBFF. Keep the loader and the
    last page.
 
 With OpenOCD (the unit on, the probe connected):
@@ -109,33 +174,44 @@ openocd -f interface/stlink.cfg -f target/stm32f1x.cfg \
   -c "init; reset halt; dump_image irc-backup.bin 0x08000000 0x20000; exit"
 openocd -f interface/stlink.cfg -f target/stm32f1x.cfg \
   -c "init; reset halt; flash erase_address 0x08003800 0x1C400; \
-      flash write_image out/irc.bin 0x08003800 bin; \
-      verify_image out/irc.bin 0x08003800 bin; reset run; exit"
+      flash write_image out/irc-swd.bin 0x08003800 bin; \
+      verify_image out/irc-swd.bin 0x08003800 bin; reset run; exit"
 ```
 
 If `options_read` shows read protection, stop: do not continue.
 
 The way back to the stock firmware, without the probe:
 `c3hwd console out IRPROG`, or a restart of the unit if the new firmware
-does not answer the version request. With the probe: write the backup.
+does not answer the version request. The stock image then overwrites the
+stage and slot A. To use this firmware again, load it by SWD again.
+With the probe: write the backup.
 
 ## Test plan on the unit
 
 1. Restart the DMPS3. `{"cmd":"irc","op":"info"}` must give the event
    `irc` with the text "c3-linux irc 0.1". No reply: the stock firmware
    runs (the OUT may have reloaded it).
-2. RC5 loop test with an emitter on IR OUT in front of the IR window:
+2. `{"cmd":"irc","op":"reset"}`, then `info` again: the IRC must come
+   back. This tests that the stock loader starts the stage after a plain
+   reset (no "UPG" marker). The updates and the fall back need this.
+3. RC5 loop test with an emitter on IR OUT in front of the IR window:
    the codes must come back. If nothing comes back,
    send `{"cmd":"irc","op":"mark_low","value":true}` and test again.
-3. NEC from the emitter (for example `nec:11EE18E7`): an `ir_in` event
+4. NEC from the emitter (for example `nec:11EE18E7`): an `ir_in` event
    with `"protocol":"nec"`, address 0x88, command 0x18. Then Sony,
    Samsung and RC6 from a remote.
-4. Raw mode: `{"cmd":"irc","op":"raw","value":true}`, press a key of any
+5. Raw mode: `{"cmd":"irc","op":"raw","value":true}`, press a key of any
    remote: an `ir_learn` event with a Pronto code. Send it back with
    `ir_send` and check the device.
-5. 1-way serial on the IR port (`ir_serial`), with a scope or a
+6. 1-way serial on the IR port (`ir_serial`), with a scope or a
    TTL-serial adapter.
-6. `IRPROG` on the OUT console: the stock firmware must come back.
+7. Update: copy out/irc-a.bin and out/irc-b.bin to a directory on the
+   unit, `{"cmd":"irc","op":"update","dir":DIR}`. The reply must give
+   slot b, confirmed. Then `status`, `rollback` (slot a must run again
+   after it) and an update again.
+8. A restart of the unit and `IRRESET` on the OUT console: the confirmed
+   slot must start, with no reload of the stock image.
+9. `IRPROG` on the OUT console: the stock firmware must come back.
 
 ## Not known yet (test with a scope or on the unit)
 
@@ -145,3 +221,8 @@ does not answer the version request. With the probe: write the backup.
   it. If it does not start this app, the IRC does not answer, and the
   OUT reloads the stock image at its next start.
 - The time from reset to the ready packet (the OUT waits 2 s).
+- The longest type 0x16 packet that the OUT forwards. The update uses
+  parts of 128 bytes (option `chunk`).
+- Whether the OUT minds the stretched I2C clock while the flash is busy
+  (up to 40 ms for a page erase). c3hwd sends nothing else during an
+  update, and the OUT sends nothing to the IRC on its own.

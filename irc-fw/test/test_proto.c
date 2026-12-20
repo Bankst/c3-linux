@@ -7,6 +7,7 @@
 #include "../src/link.h"
 #include "../src/proto.h"
 #include "vectors.h"
+#include "flashsim.h"
 
 static int fails;
 
@@ -278,17 +279,190 @@ static void test_c3(struct proto *pr)
 	CHECK(nsent == 3 && sent[2][2] == 0x18 && sent[2][4] == 0x02);
 }
 
+/* ---- update and slots through c3 commands ---- */
+
+static uint8_t image[IMG_MAX];
+
+static void put32(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)v;
+	p[1] = (uint8_t)(v >> 8);
+	p[2] = (uint8_t)(v >> 16);
+	p[3] = (uint8_t)(v >> 24);
+}
+
+static uint32_t make_image(uint8_t *p, uint32_t base, uint32_t len)
+{
+	uint32_t i, crc;
+
+	for (i = 0; i < len; i++)
+		p[i] = (uint8_t)(i * 13 + 5);
+	put32(p, RAM_BASE + RAM_SIZE);
+	put32(p + 4, base + IMG_MIN + 1);
+	put32(p + IMG_HDR_OFF, IMG_MAGIC);
+	put32(p + IMG_HDR_OFF + 4, base);
+	put32(p + IMG_HDR_OFF + 8, len);
+	crc = crc32_update(0, p, IMG_CRC_OFF);
+	crc = crc32_update(crc, p + IMG_CRC_OFF + 4, len - IMG_CRC_OFF - 4);
+	put32(p + IMG_CRC_OFF, crc);
+	return crc;
+}
+
+/* Slot A with a confirmed image, seq 1, as after the first load. */
+static void flash_a(void)
+{
+	uint8_t *st = sim_at(SLOT_A + SLOT_STATE_OFF);
+
+	sim_reset();
+	make_image(image, SLOT_A, 2048);
+	memcpy(sim_at(SLOT_A), image, 2048);
+	st[0] = 1;
+	st[1] = 0;
+	st[2] = 0;
+	st[3] = 0;
+	st[2 * SLOT_W_CHECK] = 0xFE;           /* ~seq */
+	st[2 * SLOT_W_CHECK + 1] = 0xFF;
+}
+
+/* Sends `16 C3 SUB data` and gives the reply payload after `7F SUB`. */
+static const uint8_t *c3(struct proto *pr, uint8_t sub, const uint8_t *d,
+			 int n, int *rn)
+{
+	uint8_t b[260];
+
+	b[0] = 0x11;
+	b[1] = (uint8_t)(n + 3);
+	b[2] = 0x16;
+	b[3] = 0xC3;
+	b[4] = sub;
+	memcpy(b + 5, d, (size_t)n);
+	reset_log();
+	proto_packet(pr, b, n + 5, 0);
+	if (nsent != 1 || sent[0][2] != 0x09 || sent[0][3] != 0x7F ||
+	    sent[0][4] != sub) {
+		*rn = -1;
+		return sent[0];
+	}
+	*rn = sent_n[0] - 5;
+	return sent[0] + 5;
+}
+
+static void test_update(void)
+{
+	static struct proto pr;
+	uint8_t b[260];
+	const uint8_t *r;
+	uint32_t len = 6000, crc, off;
+	int rn, ok = 1;
+
+	flash_a();
+	proto_init(&pr, 0);
+	CHECK(pr.confirmed == 1);
+	pr.keys.enabled = 1;
+
+	/* Status: A runs, A confirmed seq 1, B empty. */
+	r = c3(&pr, 0x1A, b, 0, &rn);
+	CHECK(rn == 9 && r[0] == 0);
+	CHECK(r[1] == (SLOT_IMG_OK | SLOT_COMMITTED | SLOT_CONFIRMED | SLOT_BOOTABLE));
+	CHECK(r[2] == 1 && r[3] == 0 && r[4] == 0);
+	CHECK(r[5] == 0);
+
+	crc = make_image(image, SLOT_B, len);
+	put32(b, SLOT_B);
+	put32(b + 4, len);
+	put32(b + 8, crc);
+	busy = 1;
+	r = c3(&pr, 0x15, b, 12, &rn);
+	CHECK(rn == 1 && r[0] == UPD_STATE);   /* a code plays */
+	busy = 0;
+	put32(b, SLOT_A);
+	r = c3(&pr, 0x15, b, 12, &rn);
+	CHECK(rn == 1 && r[0] == UPD_SLOT);
+	put32(b, SLOT_B);
+	r = c3(&pr, 0x15, b, 12, &rn);
+	CHECK(rn == 1 && r[0] == UPD_OK);
+	CHECK(pr.keys.enabled == 0);            /* no key reports now */
+
+	/* The largest part: LEN 0xFF = 250 data bytes. */
+	for (off = 0; off < len; off += 250) {
+		int n = len - off < 250 ? (int)(len - off) : 250;
+
+		b[0] = (uint8_t)off;
+		b[1] = (uint8_t)(off >> 8);
+		memcpy(b + 2, image + off, (size_t)n);
+		r = c3(&pr, 0x16, b, n + 2, &rn);
+		if (rn != 3 || r[0] != UPD_OK ||
+		    (uint32_t)(r[1] | r[2] << 8) != off + (uint32_t)n)
+			ok = 0;
+	}
+	CHECK(ok);
+	/* A part sent twice (its reply was lost): offset error and the
+	 * next offset, so the sender can go on. */
+	b[0] = 0;
+	b[1] = 0;
+	r = c3(&pr, 0x16, b, 4, &rn);
+	CHECK(rn == 3 && r[0] == UPD_OFFSET && (r[1] | r[2] << 8) == (int)len);
+
+	r = c3(&pr, 0x17, b, 0, &rn);
+	CHECK(rn == 1 && r[0] == UPD_OK);
+	CHECK(pr.keys.enabled == 1);
+	r = c3(&pr, 0x1A, b, 0, &rn);
+	CHECK(rn == 9 && r[5] == (SLOT_IMG_OK | SLOT_COMMITTED | SLOT_BOOTABLE));
+	CHECK(r[6] == 2 && r[8] == 0);
+
+	CHECK(!pr.reset_req);
+	r = c3(&pr, 0x18, b, 0, &rn);
+	CHECK(rn == 0 && pr.reset_req);
+	/* After a reset request: no more flash changes. */
+	put32(b, SLOT_B);
+	r = c3(&pr, 0x15, b, 12, &rn);
+	CHECK(rn == 1 && r[0] == UPD_STATE);
+	CHECK(slot_info(1, 0, 0) & SLOT_COMMITTED);
+
+	/* After the reset: slot B (new) starts and is confirmed by its
+	 * first packet. */
+	CHECK(slot_choose() == 1);
+	proto_init(&pr, 1);
+	CHECK(pr.confirmed == 0);
+	r = c3(&pr, 0x11, b, 0, &rn);
+	CHECK(rn > 0 && pr.confirmed);
+	CHECK(slot_info(1, 0, 0) & SLOT_CONFIRMED);
+
+	/* Rollback to A. */
+	r = c3(&pr, 0x19, b, 0, &rn);
+	CHECK(rn == 1 && r[0] == UPD_OK && pr.reset_req);
+	CHECK(slot_choose() == 0);
+	proto_init(&pr, 0);
+	r = c3(&pr, 0x19, b, 0, &rn);          /* B failed: no way back */
+	CHECK(rn == 1 && r[0] == UPD_SLOT && !pr.reset_req);
+
+	/* An update that the sender gives up: key reports come back. */
+	pr.keys.enabled = 1;
+	crc = make_image(image, SLOT_B, len);
+	put32(b, SLOT_B);
+	put32(b + 4, len);
+	put32(b + 8, crc);
+	r = c3(&pr, 0x15, b, 12, &rn);
+	CHECK(rn == 1 && r[0] == UPD_OK && pr.keys.enabled == 0);
+	proto_poll(&pr, 4000);
+	CHECK(pr.keys.enabled == 0);
+	proto_poll(&pr, 6000);
+	CHECK(pr.keys.enabled == 1 && !pr.upd.active);
+}
+
 int main(void)
 {
 	static struct proto pr;
 
-	proto_init(&pr);
+	flash_a();
+	proto_init(&pr, 0);
 	test_link();
 	test_identify_and_loader(&pr);
 	test_play(&pr);
 	test_serial(&pr);
 	test_keys();
 	test_c3(&pr);
+	test_update();
 	printf("%d checks failed\n", fails);
 	return fails != 0;
 }
