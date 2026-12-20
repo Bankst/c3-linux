@@ -9,10 +9,15 @@
 //              off          not routed, no sync
 //   AUTO LED   green while the automatic selection is on
 
+// Input n is INPUTS[n - 1]. DM 1 and DM 2 (inputs 9 and 10)
+// are on the DMPS3-4K-150-C only: their LEDs get a value
+// only when the unit reports a sync signal for the input.
 const INPUTS = [
     "vga_1", "vga_2", "vga_3", "vga_4",
     "hdmi_1", "hdmi_2", "hdmi_3", "hdmi_4",
+    "dm_1", "dm_2",
 ];
+const DM_INPUTS = ["dm_1", "dm_2"];
 
 // The state of the unit, kept from message to message.
 const state = flow.get("state") || {
@@ -65,6 +70,9 @@ function ledOf(input) {
 
 const leds = {};
 for (const input of INPUTS) {
+    if (DM_INPUTS.includes(input) && !(input in state.sync)) {
+        continue; // a DMPS3-4K-100-C has no DM inputs
+    }
     leds[input] = ledOf(input);
 }
 leds.auto = state.auto ? "green" : "off";

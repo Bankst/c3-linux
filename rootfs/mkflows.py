@@ -192,7 +192,9 @@ nodes += [
 
 # ---- AV: routing, levels, mute (joins tested on the unit) ----
 TAB_AV, PAGE_AV, G_ROUTE, G_AUDIO = "c3tabav", "c3pageav", "c3groute", "c3gaudio"
-# The sources by their names in the signal table.
+# The sources by their names in the signal table. The function "source
+# options" replaces them with the sources of the signal table of the unit
+# (a DMPS3-4K-150-C adds DM 1 and DM 2).
 SOURCES_V = [("None", "none")] + [(f"VGA {i}", f"vga_{i}") for i in range(1, 5)] + [(f"HDMI {i}", f"hdmi_{i}") for i in range(1, 5)]
 SOURCES_A = [("None", "none")] + [(f"Analog in {i}", f"analog_{i}") for i in range(1, 5)] + [(f"HDMI {i}", f"hdmi_{i}") for i in range(1, 5)]
 nodes += [
@@ -278,7 +280,8 @@ def psig(nid, name, signal, wires):
 
 panel_nodes = [
     {"id": TAB_PANEL, "type": "tab", "label": "Front panel", "disabled": False,
-     "info": "The front panel logic of the stock firmware, by signal names: an input button routes the input, "
+     "info": "The front panel logic of the stock firmware, by signal names: an input button routes the input "
+             "(DM 1 and DM 2 too on a DMPS3-4K-150-C), "
              "AUTO turns the automatic source selection on or off, the LEDs show sync and route, the knob sets "
              "both master volumes by 3 dB per click. Edit it here. c3hwd has no front panel logic: when this "
              "flow does not run, the front panel does nothing. The global context value c3_panel_lock (the "
@@ -349,10 +352,12 @@ for i, (sig, label) in enumerate(OUT_SWITCHES):
     ]
 nodes += [
     {"id": "sigs", "type": "c3-signals", "z": TAB_AV, "name": "", "interval": 1000,
-     "x": 140, "y": 920, "wires": [["f_inputs", "f_sigs"]]},
+     "x": 140, "y": 920, "wires": [["f_inputs", "f_sigs", "f_srcopt"]]},
+    func("f_srcopt", TAB_AV, "source options", js("source-options.js"), 360, 840, [["dd_vid"], ["dd_aud"]],
+         outputs=2),
     func("f_inputs", TAB_AV, "input table", js("av-input-table.js"), 360, 900, [["tbl_in"]]),
     {"id": "tbl_in", "type": "ui-table", "z": TAB_AV, "group": G_IN, "name": "inputs", "label": "", "order": 1,
-     "width": 12, "height": 5, "maxrows": 8, "passthru": False, "autocols": True, "showSearch": False,
+     "width": 12, "height": 5, "maxrows": 10, "passthru": False, "autocols": True, "showSearch": False,
      "selectionType": "none", "columns": [], "mobileBreakpoint": "sm", "mobileBreakpointType": "defaults",
      "action": "replace", "className": "", "x": 560, "y": 900, "wires": []},
     func("f_sigs", TAB_AV, "signal table", js("signal-table.js"),

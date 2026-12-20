@@ -281,7 +281,7 @@
     </dl>
     <p>c3hwd sends a join only when its value changes. With the kind "sent joins", the node gives the joins that c3hwd sends to the MCUs instead (from any client), and no reported joins.</p>
     <h3>DMPS3 front panel</h3>
-    <p>c3hwd has no front panel logic. A flow does it (see Import &gt; Examples &gt; node-red-contrib-c3). The buttons: IN MCU, pipe 2, ID 0x14, digital joins 0-7 (VGA 1-4, HDMI 1-4) and 10 (AUTO), on at the press. The knob: kind "front panel knob", <code>payload.steps</code> (signed). The button LEDs: c3-join-out, IN MCU, pipe 2, ID 0x14, analog on the same joins (0 off, 1 amber, 2 green blinking, 3 green).</p>
+    <p>c3hwd has no front panel logic. A flow does it (see Import &gt; Examples &gt; node-red-contrib-c3). The buttons: IN MCU, pipe 2, ID 0x14, digital joins 0-7 (VGA 1-4, HDMI 1-4), 10 (AUTO) and, on a DMPS3-4K-150-C, 8-9 (DM 1-2), on at the press. The knob: kind "front panel knob", <code>payload.steps</code> (signed). The button LEDs: c3-join-out, IN MCU, pipe 2, ID 0x14, analog on the same joins (0 off, 1 amber, 2 green blinking, 3 green).</p>
 </script>
 
 <script type="text/html" data-template-name="c3-join-log">

@@ -25,6 +25,7 @@ if (button === "auto") {
 
 // An input button routes the video and the audio of that
 // input. The audio of VGA 1 to 4 comes from analog in 1 to 4.
+// DM 1 and DM 2: the DMPS3-4K-150-C only.
 const AUDIO_OF = {
     vga_1: "analog_1",
     vga_2: "analog_2",
@@ -34,6 +35,8 @@ const AUDIO_OF = {
     hdmi_2: "hdmi_2",
     hdmi_3: "hdmi_3",
     hdmi_4: "hdmi_4",
+    dm_1: "dm_1",
+    dm_2: "dm_2",
 };
 if (!(button in AUDIO_OF)) {
     return null;

@@ -17,6 +17,9 @@ const INPUTS = [
     { label: "HDMI 2", source: "hdmi_2" },
     { label: "HDMI 3", source: "hdmi_3" },
     { label: "HDMI 4", source: "hdmi_4" },
+    // The DMPS3-4K-150-C only: inputs 9 and 10
+    { label: "DM 1", source: "dm_1" },
+    { label: "DM 2", source: "dm_2" },
 ];
 
 function yesNo(flag) {
@@ -51,4 +54,9 @@ const rows = INPUTS.map((input, i) => {
     };
 });
 
-return { payload: rows };
+// Show only the inputs of this unit: the ones with a sync
+// signal in its signal table.
+function isOnThisUnit(row, i) {
+    return `input.${i + 1}.sync_detected` in value;
+}
+return { payload: rows.filter(isOnThisUnit) };
