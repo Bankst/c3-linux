@@ -35,9 +35,9 @@ Other units with the same CPU module start with the code of their family
 (DMPS3 or CP3). You can add the parts of your model to the code of its
 family ([docs/models.md](docs/models.md)).
 
-Not tested yet: Cresnet devices, the relay contacts and the versiport
-inputs of the CP3N, the IR outputs, the control subnet port of the CP3N,
-and the front USB port with macOS, Linux and Windows 11 hosts.
+Not tested yet: Cresnet devices, relays 2-8, the versiport outputs and
+analog inputs and the IR outputs of the CP3N, the control subnet port of
+the CP3N, and the front USB port with macOS, Linux and Windows 11 hosts.
 
 ## Documentation
 
