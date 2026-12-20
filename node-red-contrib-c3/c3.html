@@ -468,8 +468,11 @@
     <p>The IR OUT port (3.5 mm jack, IR emitter probe).</p>
     <h3>Inputs</h3>
     <dl class="message-properties">
-        <dt>payload</dt><dd>A raw Pronto hex code (<code>0000 006D ...</code>), or <code>{freq, header_us, repeat_us}</code> (mark/space times in µs), or <code>"stop"</code> to end a repeating code. With <code>msg.serial = true</code> the payload goes out as 1-way TTL serial at <code>msg.baud</code>.</dd>
+        <dt>payload</dt><dd>A raw Pronto hex code (<code>0000 006D ...</code>), or <code>{freq, header_us, repeat_us}</code> (mark/space times in µs), or <code>"stop"</code> to end a held code. With <code>msg.serial = true</code> the payload goes out as 1-way TTL serial at <code>msg.baud</code>.</dd>
+        <dt>hold <span class="property-type">boolean</span></dt><dd><code>true</code>: the code repeats until <code>"stop"</code> or the next code, like a held key on a remote (for example volume up). Without it, a code is a short press.</dd>
     </dl>
+    <h3>Details</h3>
+    <p>A short press sends the code once and the repeat part <i>Min. repeats</i> times. The codes of a port play one after the other: a code that comes while another plays waits until that one ends, so the receiver does not get a cut code.</p>
 </script>
 
 <script type="text/html" data-template-name="c3-ir-in">

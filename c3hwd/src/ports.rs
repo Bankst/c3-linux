@@ -8,6 +8,7 @@
 
 use crate::cresnet::Packet;
 use serde_json::{json, Value};
+use std::time::Duration;
 
 pub const ID_COM: u8 = 0x10;
 pub const ID_IR_OUT: u8 = 0x11;
@@ -178,9 +179,23 @@ fn quantize(durs: &[u32]) -> (Vec<u32>, Vec<u8>) {
     (vals, idx)
 }
 
+/// An IR code to play: the play packet and its timing.
+///
+/// The port plays the header once and then the repeat part until it gets
+/// the stop packet, like a held key. After the stop, it finishes the
+/// frame and at least `min_repeat` repeats. A new play packet before that
+/// cuts the code, and the receiver can read a wrong code.
+pub struct IrCode {
+    pub packet: Packet,
+    /// The header and `min_repeat` repeats: the shortest press.
+    pub min_time: Duration,
+    /// One repeat frame (the header when there is no repeat part).
+    pub frame: Duration,
+}
+
 /// An IR play packet from a carrier frequency and mark/space durations in
 /// carrier cycles: the header (played once) and the repeat part.
-pub fn ir_code(t: IrTarget, freq_hz: f64, header: &[u32], repeat: &[u32], min_repeat: u8) -> Result<Packet, String> {
+pub fn ir_code(t: IrTarget, freq_hz: f64, header: &[u32], repeat: &[u32], min_repeat: u8) -> Result<IrCode, String> {
     if header.len() % 2 != 0 || repeat.len() % 2 != 0 {
         return Err("mark/space lists must have an even length".into());
     }
@@ -207,11 +222,22 @@ pub fn ir_code(t: IrTarget, freq_hz: f64, header: &[u32], repeat: &[u32], min_re
     if p.len() + 1 > 255 {
         return Err("IR code too long for one packet".into());
     }
-    Ok(Packet::new(t.id, T_IR, &p))
+    // Durations are carrier cycles, or microseconds with no carrier.
+    let secs = |cycles: &[u32]| {
+        let n: u32 = cycles.iter().map(|&d| d.clamp(1, 65535)).sum();
+        Duration::from_secs_f64(n as f64 / if freq_hz > 0.0 { freq_hz } else { 1e6 })
+    };
+    let (head, rep) = (secs(header), secs(repeat));
+    let repeats = if repeat.is_empty() { 0 } else { min_repeat.clamp(1, 15) as u32 };
+    Ok(IrCode {
+        packet: Packet::new(t.id, T_IR, &p),
+        min_time: head + rep * repeats,
+        frame: if repeat.is_empty() { head } else { rep },
+    })
 }
 
 /// Pronto hex ("0000 FREQ N1 N2 pairs..."), durations in carrier cycles.
-pub fn ir_pronto(t: IrTarget, s: &str, min_repeat: u8) -> Result<Packet, String> {
+pub fn ir_pronto(t: IrTarget, s: &str, min_repeat: u8) -> Result<IrCode, String> {
     let w: Vec<u32> = s
         .split_whitespace()
         .map(|x| u32::from_str_radix(x, 16).map_err(|e| e.to_string()))
@@ -228,7 +254,7 @@ pub fn ir_pronto(t: IrTarget, s: &str, min_repeat: u8) -> Result<Packet, String>
 }
 
 /// Durations in microseconds (mark, space, ...).
-pub fn ir_us(t: IrTarget, freq_hz: f64, header_us: &[f64], repeat_us: &[f64], min_repeat: u8) -> Result<Packet, String> {
+pub fn ir_us(t: IrTarget, freq_hz: f64, header_us: &[f64], repeat_us: &[f64], min_repeat: u8) -> Result<IrCode, String> {
     let f = if freq_hz > 0.0 { freq_hz } else { 1_000_000.0 };
     let cyc = |v: &[f64]| v.iter().map(|&u| (u * f / 1e6).round().max(1.0) as u32).collect::<Vec<_>>();
     ir_code(t, freq_hz, &cyc(header_us), &cyc(repeat_us), min_repeat)
@@ -290,6 +316,17 @@ mod tests {
     fn ir_nec_example() {
         // the constructed NEC example of PORTS-PROTOCOL.md 3.3 has 7 table entries
         let p = ir_code(DMPS3_IR, 38_095.0, &[343, 171], &[21, 64, 21, 21], 1).unwrap();
-        assert_eq!(p.encode()[7], 105); // 4 MHz / 38095 Hz
+        assert_eq!(p.packet.encode()[7], 105); // 4 MHz / 38095 Hz
+    }
+
+    #[test]
+    fn ir_timing() {
+        // RC5 at 36 kHz: no header, one frame of 4096 cycles (113.8 ms)
+        let rc5 = "0000 0073 0000 0002 0020 0020 0020 0FA0";
+        let c = ir_pronto(DMPS3_IR, rc5, 1).unwrap();
+        assert_eq!(c.frame.as_millis(), 113);
+        assert_eq!(c.min_time, c.frame);
+        let c = ir_pronto(DMPS3_IR, rc5, 5).unwrap();
+        assert_eq!(c.min_time.as_millis(), 568);
     }
 }

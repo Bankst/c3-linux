@@ -75,6 +75,8 @@
 //!   {"ev":"iop","state":"ready"}, {"ev":"iop_log","level","text"}.
 //!   {"cmd":"ir_send","pronto":"0000 006D ..."} or
 //!   {"cmd":"ir_send","freq":38000,"header_us":[9000,4500,...],"repeat_us":[...],"min_repeat":1}
+//!   A short press (the header and min_repeat repeats). With "hold":true the code
+//!   repeats until ir_stop or the next code. The codes of a port play in order (irq.rs).
 //!   {"cmd":"ir_stop"}   {"cmd":"ir_serial","baud":9600,"text":"..."}
 //! Port events: {"ev":"com_rx","text","hex"}, {"ev":"com_cts","on"},
 //! {"ev":"ir_in","press":true,"address","command","code"} / {"ev":"ir_in","press":false}.
@@ -103,6 +105,7 @@ mod edid;
 mod fan;
 mod hid;
 mod iop;
+mod irq;
 mod joinmap;
 mod leds;
 mod link;
@@ -164,6 +167,8 @@ struct Daemon {
     iop_missed: std::sync::atomic::AtomicU32,
     /// The last commanded relay states (the IOP gives no relay feedback).
     relays: Mutex<[bool; iop::RELAYS as usize]>,
+    /// The queue of each IR output port, by Cresnet ID and port.
+    ir_queues: Mutex<HashMap<(u8, u8), Sender<irq::Job>>>,
 }
 
 /// The text of a serial join from its stored hex data: the first byte is a
@@ -605,6 +610,14 @@ impl Daemon {
         }
     }
 
+    /// Puts an IR job in the queue of its port, and starts the worker of
+    /// the port at its first job.
+    fn ir_queue(&self, link: &Arc<Link>, t: ports::IrTarget, job: irq::Job) -> Result<(), String> {
+        let mut queues = self.ir_queues.lock().unwrap();
+        let tx = queues.entry((t.id, t.port)).or_insert_with(|| irq::start(link.clone(), t));
+        tx.send(job).map_err(|_| "the IR queue stopped".to_string())
+    }
+
     /// The Cresnet master: DMPS3 = OUT MCU pipe 3, CP3 family = IOP pipe 1.
     fn cnet_link(&self) -> Result<(&Arc<Link>, u8), String> {
         if self.iop_expected {
@@ -994,18 +1007,21 @@ impl Daemon {
             "ir_send" => {
                 let (l, t) = self.ir_target(req)?;
                 let minr = req["min_repeat"].as_u64().unwrap_or(1) as u8;
-                let pk = if let Some(pr) = req["pronto"].as_str() {
+                let code = if let Some(pr) = req["pronto"].as_str() {
                     ports::ir_pronto(t, pr, minr)?
                 } else {
                     let list = |k: &str| -> Vec<f64> { req[k].as_array().map(|a| a.iter().filter_map(|v| v.as_f64()).collect()).unwrap_or_default() };
                     ports::ir_us(t, req["freq"].as_f64().unwrap_or(38000.0), &list("header_us"), &list("repeat_us"), minr)?
                 };
-                l.send(ports::PIPE, &pk)?;
-                Ok(json!({"sent": state::hex(&pk.encode())}))
+                let hold = req["hold"].as_bool().unwrap_or(false);
+                let sent = state::hex(&code.packet.encode());
+                let ms = code.min_time.as_millis() as u64;
+                self.ir_queue(l, t, irq::Job::Play { code, hold })?;
+                Ok(json!({"sent": sent, "hold": hold, "min_ms": ms}))
             }
             "ir_stop" => {
                 let (l, t) = self.ir_target(req)?;
-                l.send(ports::PIPE, &ports::ir_stop(t))?;
+                self.ir_queue(l, t, irq::Job::Stop)?;
                 Ok(json!({}))
             }
             "ir_serial" => {
@@ -1293,6 +1309,7 @@ fn serve(path: &str, group: Option<&str>) -> i32 {
         iop_ready: std::sync::atomic::AtomicBool::new(false),
         iop_missed: std::sync::atomic::AtomicU32::new(0),
         relays: Mutex::new([false; iop::RELAYS as usize]),
+        ir_queues: Mutex::new(HashMap::new()),
         joins: {
             let (m, errs, files) = joinmap::JoinMap::load_layers(&profiles);
             for e in errs.iter().take(20) {

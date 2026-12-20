@@ -620,7 +620,9 @@ module.exports = function (RED) {
 
     // ---- c3-ir-out: the IR output port ----
     // payload: a Pronto hex string, or {freq, header_us, repeat_us}, or
-    // "stop". msg.serial = true sends payload as 1-way serial (msg.baud).
+    // "stop". A code is a short press. msg.hold = true repeats it until
+    // "stop" or the next code. msg.serial = true sends payload as 1-way
+    // serial (msg.baud).
     function C3IrOutNode(config) {
         RED.nodes.createNode(this, config);
         const node = this;
@@ -633,6 +635,7 @@ module.exports = function (RED) {
             else if (typeof p === "string") req = { cmd: "ir_send", pronto: p, min_repeat: Number(config.minRepeat) || 1 };
             else if (p && typeof p === "object") req = { cmd: "ir_send", min_repeat: Number(config.minRepeat) || 1, ...p };
             else { done(new Error("payload: Pronto hex, {freq, header_us, repeat_us} or \"stop\"")); return; }
+            if (req.cmd === "ir_send" && msg.hold === true) req.hold = true;
             req.port = Number(msg.port) || Number(config.port) || 1;
             hwd.request(req).then(() => { node.status({ fill: "green", shape: "dot", text: `${req.cmd} port ${req.port}` }); done(); })
                 .catch((e) => { node.status({ fill: "red", shape: "ring", text: e.message }); done(e); });
