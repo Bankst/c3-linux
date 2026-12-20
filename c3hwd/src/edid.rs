@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The input EDID block of the IN MCU (serial join 206 on input IDs 1-8).
+//! The input EDID block of the IN MCU (serial join 206 on input IDs 1-8,
+//! and 9-10 on a DMPS3-4K-150-C).
 //!
 //! Layout (stock EdidData.CombineEdidDataAndMetadata, IMetadataBaseImpl):
 //!   0   u16 LE total length = max(329, EDID length + 80)

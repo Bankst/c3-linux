@@ -102,7 +102,7 @@
 //! Audio presets and start-up volume (output "analog" = AUDIO OUT, "digital" = HDMI/DM):
 //!   {"cmd":"preset_save"|"preset_recall"|"preset_clear","output":"analog","preset":1..5}
 //!   {"cmd":"presets"}   {"cmd":"startup_volume","output":"analog","value":-20.0|null} (dB)
-//! Input EDIDs (input 1-8 = VGA 1-4, HDMI 1-4):
+//! Input EDIDs (input 1-8 = VGA 1-4, HDMI 1-4; DMPS3-4K-150-C: 9-10 = DM 1-2):
 //!   {"cmd":"edid_get","input":5}  -> {edid, version, error_flags, errors, edid_name}
 //!   {"cmd":"edid_set","input":5,"from":"hdmi-out"|"dm-out"} or {...,"hex":"00ff..."}
 //!     [,"edid_name":"LG"][,"mismatch":0|1|2]; the MCU answers with the block on join 206.
@@ -515,10 +515,12 @@ impl Daemon {
             .collect()
     }
 
-    /// The EDID signal of "input": 1-8 (VGA 1-4, HDMI 1-4).
+    /// The EDID signal (input.<n>.edid) of "input": 1-8 (VGA 1-4, HDMI
+    /// 1-4), and 9-10 (DM 1-2) on a DMPS3-4K-150-C. An error when the
+    /// signal table of the board has no such signal.
     fn edid_signal(&self, req: &Value) -> Result<&joinmap::Signal, String> {
-        let n = req["input"].as_u64().filter(|n| (1..=8).contains(n)).ok_or("input must be 1..8")?;
-        self.joins.get(&format!("input.{}.edid", n)).ok_or_else(|| format!("no signal input.{}.edid", n))
+        let name = edid_signal_name(req)?;
+        self.joins.get(&name).ok_or_else(|| format!("this board has no input EDID {} (no signal {})", req["input"], name))
     }
 
     /// A missing link of this MCU is a fault on this board.
@@ -1698,9 +1700,33 @@ fn main() {
     std::process::exit(code);
 }
 
+/// The signal name of the input EDID of a request: input.<n>.edid, for
+/// "input" 1 to MAX_EDID_INPUT. The signal table tells if the board has
+/// that input.
+fn edid_signal_name(req: &Value) -> Result<String, String> {
+    let n = req["input"]
+        .as_u64()
+        .filter(|n| (1..=MAX_EDID_INPUT).contains(n))
+        .ok_or_else(|| format!("input must be 1..{}", MAX_EDID_INPUT))?;
+    Ok(format!("input.{}.edid", n))
+}
+
+/// The largest input number with an EDID on a DMPS3 (DMPS3-4K-150-C: DM 2).
+const MAX_EDID_INPUT: u64 = 10;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edid_input_names() {
+        assert_eq!(edid_signal_name(&json!({"input": 5})).unwrap(), "input.5.edid");
+        assert_eq!(edid_signal_name(&json!({"input": 10})).unwrap(), "input.10.edid");
+        assert!(edid_signal_name(&json!({"input": 0})).is_err());
+        assert!(edid_signal_name(&json!({"input": 11})).is_err());
+        assert!(edid_signal_name(&json!({"input": "5"})).is_err());
+        assert!(edid_signal_name(&json!({})).is_err());
+    }
 
     #[test]
     fn console_line_ends() {

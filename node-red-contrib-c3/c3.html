@@ -349,10 +349,11 @@
     <div class="form-row"><label for="node-input-name"><i class="fa fa-tag"></i> Name</label><input type="text" id="node-input-name"></div>
     <div class="form-row"><label for="node-input-input">Input</label><select id="node-input-input">
         <option value="1">VGA 1</option><option value="2">VGA 2</option><option value="3">VGA 3</option><option value="4">VGA 4</option>
-        <option value="5">HDMI 1</option><option value="6">HDMI 2</option><option value="7">HDMI 3</option><option value="8">HDMI 4</option></select></div>
+        <option value="5">HDMI 1</option><option value="6">HDMI 2</option><option value="7">HDMI 3</option><option value="8">HDMI 4</option>
+        <option value="9">DM 1 (DMPS3-4K-150-C)</option><option value="10">DM 2 (DMPS3-4K-150-C)</option></select></div>
 </script>
 <script type="text/html" data-help-name="c3-edid">
-    <p>Reads or writes the EDID that one input shows to its source. The IN MCU checks each EDID. It keeps the old EDID when it rejects a new one (for example a mode faster than the input supports).</p>
+    <p>Reads or writes the EDID that one input shows to its source. The IN MCU checks each EDID. It keeps the old EDID when it rejects a new one (for example a mode faster than the input supports). The inputs DM 1 and DM 2 are on the DMPS3-4K-150-C only.</p>
     <h3>Inputs</h3>
     <dl class="message-properties">
         <dt>payload <span class="property-type">string | Buffer</span></dt><dd><code>"get"</code> reads the EDID. <code>"hdmi-out"</code> or <code>"dm-out"</code> copies the EDID of that display. A hex string or a Buffer writes that EDID (128 or 256 bytes).</dd>
