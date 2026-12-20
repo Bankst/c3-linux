@@ -619,8 +619,9 @@ module.exports = function (RED) {
     RED.nodes.registerType("c3-com", C3ComNode);
 
     // ---- c3-ir-out: the IR output port ----
-    // payload: a Pronto hex string, or {freq, header_us, repeat_us}, or
-    // "stop". A code is a short press. msg.hold = true repeats it until
+    // payload: a short form ("nec:11EE18E7", "rc5:5,42", "sony:1,21",
+    // "samsung:7,2"), a Pronto hex string, {freq, header_us, repeat_us},
+    // or "stop". A code is a short press. msg.hold = true repeats it until
     // "stop" or the next code. msg.serial = true sends payload as 1-way
     // serial (msg.baud).
     function C3IrOutNode(config) {
@@ -632,6 +633,7 @@ module.exports = function (RED) {
             let req;
             if (p === "stop") req = { cmd: "ir_stop" };
             else if (msg.serial) req = { cmd: "ir_serial", baud: Number(msg.baud) || 9600, text: String(p) };
+            else if (typeof p === "string" && /^[a-z0-9]+:/i.test(p)) req = { cmd: "ir_send", code: p, min_repeat: Number(config.minRepeat) || 1 };
             else if (typeof p === "string") req = { cmd: "ir_send", pronto: p, min_repeat: Number(config.minRepeat) || 1 };
             else if (p && typeof p === "object") req = { cmd: "ir_send", min_repeat: Number(config.minRepeat) || 1, ...p };
             else { done(new Error("payload: Pronto hex, {freq, header_us, repeat_us} or \"stop\"")); return; }

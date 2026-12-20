@@ -468,9 +468,18 @@
     <p>The IR OUT port (3.5 mm jack, IR emitter probe).</p>
     <h3>Inputs</h3>
     <dl class="message-properties">
-        <dt>payload</dt><dd>A raw Pronto hex code (<code>0000 006D ...</code>), or <code>{freq, header_us, repeat_us}</code> (mark/space times in µs), or <code>"stop"</code> to end a held code. With <code>msg.serial = true</code> the payload goes out as 1-way TTL serial at <code>msg.baud</code>.</dd>
+        <dt>payload</dt><dd>A short form for a common protocol, or a raw Pronto hex code (<code>0000 006D ...</code>), or <code>{freq, header_us, repeat_us}</code> (mark/space times in µs), or <code>"stop"</code> to end a held code. With <code>msg.serial = true</code> the payload goes out as 1-way TTL serial at <code>msg.baud</code>.</dd>
         <dt>hold <span class="property-type">boolean</span></dt><dd><code>true</code>: the code repeats until <code>"stop"</code> or the next code, like a held key on a remote (for example volume up). Without it, a code is a short press.</dd>
     </dl>
+    <h3>Short forms</h3>
+    <dl class="message-properties">
+        <dt><code>nec:11EE18E7</code></dt><dd>NEC: the 32 bits as IRremoteESP8266 and Tasmota show them ("Data").</dd>
+        <dt><code>nec:0x88,0x18</code></dt><dd>NEC: address and command, as most code lists give them. An address above 0xFF is an extended address.</dd>
+        <dt><code>rc5:5,42</code></dt><dd>RC5: address 0-31, command 0-127. The toggle bit changes with each press.</dd>
+        <dt><code>sony:1,21</code></dt><dd>Sony SIRC: address, command and optionally the bits (12, 15 or 20). Sent at least 3 times.</dd>
+        <dt><code>samsung:7,2</code></dt><dd>Samsung32: address and command.</dd>
+    </dl>
+    <p>Numbers are decimal or hex with <code>0x</code>. NEC and RC5 are tested on a unit. Sony and Samsung follow the protocol descriptions, but are not tested with a device yet. For any other remote, use Pronto.</p>
     <h3>Details</h3>
     <p>A short press sends the code once and the repeat part <i>Min. repeats</i> times. The codes of a port play one after the other: a code that comes while another plays waits until that one ends, so the receiver does not get a cut code.</p>
 </script>

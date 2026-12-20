@@ -75,6 +75,7 @@
 //!   {"ev":"iop","state":"ready"}, {"ev":"iop_log","level","text"}.
 //!   {"cmd":"ir_send","pronto":"0000 006D ..."} or
 //!   {"cmd":"ir_send","freq":38000,"header_us":[9000,4500,...],"repeat_us":[...],"min_repeat":1}
+//!   {"cmd":"ir_send","code":"nec:11EE18E7"} (short forms nec, rc5, sony, samsung: irproto.rs)
 //!   A short press (the header and min_repeat repeats). With "hold":true the code
 //!   repeats until ir_stop or the next code. The codes of a port play in order (irq.rs).
 //!   {"cmd":"ir_stop"}   {"cmd":"ir_serial","baud":9600,"text":"..."}
@@ -105,6 +106,7 @@ mod edid;
 mod fan;
 mod hid;
 mod iop;
+mod irproto;
 mod irq;
 mod joinmap;
 mod leds;
@@ -169,6 +171,8 @@ struct Daemon {
     relays: Mutex<[bool; iop::RELAYS as usize]>,
     /// The queue of each IR output port, by Cresnet ID and port.
     ir_queues: Mutex<HashMap<(u8, u8), Sender<irq::Job>>>,
+    /// The RC5 toggle bit: it changes with each new press.
+    rc5_toggle: std::sync::atomic::AtomicBool,
 }
 
 /// The text of a serial join from its stored hex data: the first byte is a
@@ -1007,7 +1011,11 @@ impl Daemon {
             "ir_send" => {
                 let (l, t) = self.ir_target(req)?;
                 let minr = req["min_repeat"].as_u64().unwrap_or(1) as u8;
-                let code = if let Some(pr) = req["pronto"].as_str() {
+                let code = if let Some(short) = req["code"].as_str() {
+                    let toggle = self.rc5_toggle.fetch_xor(true, std::sync::atomic::Ordering::Relaxed);
+                    let ir = irproto::encode(short, toggle)?;
+                    ports::ir_us(t, ir.freq, &ir.header_us, &ir.repeat_us, minr.max(ir.min_repeat))?
+                } else if let Some(pr) = req["pronto"].as_str() {
                     ports::ir_pronto(t, pr, minr)?
                 } else {
                     let list = |k: &str| -> Vec<f64> { req[k].as_array().map(|a| a.iter().filter_map(|v| v.as_f64()).collect()).unwrap_or_default() };
@@ -1310,6 +1318,7 @@ fn serve(path: &str, group: Option<&str>) -> i32 {
         iop_missed: std::sync::atomic::AtomicU32::new(0),
         relays: Mutex::new([false; iop::RELAYS as usize]),
         ir_queues: Mutex::new(HashMap::new()),
+        rc5_toggle: std::sync::atomic::AtomicBool::new(false),
         joins: {
             let (m, errs, files) = joinmap::JoinMap::load_layers(&profiles);
             for e in errs.iter().take(20) {
