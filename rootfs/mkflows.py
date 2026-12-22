@@ -28,6 +28,8 @@ TEMPLATE:
   3 dB per click).
   c3hwd has no front panel logic, so with no such flow the panel does
   nothing. The lockout is the global context value "c3_panel_lock".
+- dmps3-ir: IR examples: send codes, show the keys of a remote, use them
+  for the volume and the source, learn a key. No dashboard.
 - cp3n: the CP3N dashboard (unit state, temperature, COM 1-3, relays and
   versiports, joins).
 - cp3n-example: a small CP3N flow by signal names: I/O 1 follows to relay
@@ -532,6 +534,10 @@ sets the volume. c3hwd has no front panel logic. With no such flow, the
 buttons and the knob do nothing. The lockout switch on the AV page of
 the Dashboard locks the panel.
 
+**DMPS3 > Example - IR**: four small parts to read and change: send IR
+codes, show the keys of a remote, use its keys for the volume and the
+source, and learn a key.
+
 **CP3N > Dashboard**: a dashboard at `/dashboard` with five pages:
 
 - *System*: the unit state and the temperature with a chart.
@@ -560,6 +566,7 @@ START_LINES = [
     "3. Deploy (top right)",
     "DMPS3 > Dashboard: /dashboard with temperatures, fan, routing, audio, presets, signals, MCUs, joins",
     "DMPS3 > Front panel: stock front panel behavior (buttons route, LEDs, knob sets the volume)",
+    "DMPS3 > Example - IR: send codes, use the keys of a remote, learn a key",
     "CP3N > Dashboard: /dashboard with unit state, temperature, COM 1-3, relays, versiports, joins, signals",
     "CP3N > Example - inputs and relays: a small flow by signal names, to read and change",
     "You can delete this tab",
@@ -570,7 +577,7 @@ def start_nodes():
     tab = "c3tabstart"
     out = [{"id": tab, "type": "tab", "label": "Start here", "disabled": False, "info": START_INFO}]
     for i, line in enumerate(START_LINES):
-        y = 60 + 50 * i + (30 if i >= 4 else 0) + (30 if i >= 8 else 0)
+        y = 60 + 50 * i + (30 if i >= 4 else 0) + (30 if i >= 9 else 0)
         out.append({"id": f"c3start{i}", "type": "comment", "z": tab, "name": line,
                     "info": START_INFO if i == 0 else "", "x": 60 + len(line) * 7 // 2, "y": y, "wires": []})
     return out
@@ -671,13 +678,13 @@ pull-up. The debug node shows each change of an input in the debug side
 bar. The signals: docs/signals.md, or the picker of the c3-signal node."""
 
 
-def ex_sig(nid, name, signal, x, y, wires):
-    return {"id": nid, "type": "c3-signal", "z": "ex_tab", "name": name, "signal": signal, "x": x, "y": y,
+def ex_sig(nid, name, signal, x, y, wires, z="ex_tab"):
+    return {"id": nid, "type": "c3-signal", "z": z, "name": name, "signal": signal, "x": x, "y": y,
             "wires": [wires]}
 
 
-def ex_comment(nid, text, y):
-    return {"id": nid, "type": "comment", "z": "ex_tab", "name": text, "info": "", "x": 40 + len(text) * 7 // 2,
+def ex_comment(nid, text, y, z="ex_tab"):
+    return {"id": nid, "type": "comment", "z": z, "name": text, "info": "", "x": 40 + len(text) * 7 // 2,
             "y": y, "wires": []}
 
 
@@ -719,17 +726,97 @@ def example_nodes():
     ]
 
 
+# ---- IR examples for the DMPS3 (template "dmps3-ir"). No dashboard, so it
+# imports next to the Dashboard template. Placed by hand. ----
+IR_INFO = """Examples for the IR OUT jack and the front IR window of the DMPS3.
+The results are in the debug side bar (the bug icon).
+
+1. **Send**: click the button of an inject node to send its code. The
+   addresses are examples that no common device uses: put in the codes of
+   your device. "hold" repeats the code like a held key until "stop".
+   The help of the c3-ir-out node lists the code formats.
+2. **Receive**: press a key of a remote at the IR window. The debug side
+   bar shows its protocol, address and command, and the topic for part 3.
+3. **Use a remote**: keys change the volume of AUDIO OUT and the video
+   source. Open the function node "keys" and put your topics into KEYS.
+4. **Learn**: click "learn a key", then press a key of any remote within
+   20 seconds. The debug side bar shows the code as Pronto. "send the
+   learned key" sends it. The code is gone after a restart of Node-RED:
+   copy it into an inject node to keep it.
+
+The stock IR controller firmware receives only RC5 remotes and cannot
+learn. The c3-linux IR controller firmware receives the common protocols
+and learns. `c3hwd irc` on the command line shows which one runs."""
+
+
+def ir_nodes():
+    z = "ir_tab"
+
+    def inject(nid, name, payload, y, wires, hold=False):
+        props = [{"p": "payload"}] + ([{"p": "hold", "v": "true", "vt": "bool"}] if hold else [])
+        return {"id": nid, "type": "inject", "z": z, "name": name, "props": props, "repeat": "", "crontab": "",
+                "once": False, "onceDelay": 0.1, "topic": "", "payload": payload, "payloadType": "str",
+                "x": 170, "y": y, "wires": [wires]}
+
+    def ir_out(nid, y):
+        return {"id": nid, "type": "c3-ir-out", "z": z, "name": "IR OUT", "port": 1, "minRepeat": 1,
+                "x": 640, "y": y, "wires": []}
+
+    def ir_in(nid, y):
+        return {"id": nid, "type": "c3-ir-in", "z": z, "name": "IR window", "x": 150, "y": y}
+
+    def debug(nid, name, x, y):
+        return {"id": nid, "type": "debug", "z": z, "name": name, "active": True, "tosidebar": True,
+                "console": False, "tostatus": False, "complete": "payload", "targetType": "msg", "statusVal": "",
+                "statusType": "auto", "x": x, "y": y, "wires": []}
+
+    return [
+        {"id": z, "type": "tab", "label": "Example: IR", "disabled": False, "info": IR_INFO},
+        ex_comment("ir_c1", "1. Send: click the button of an inject node", 40, z),
+        inject("ir_nec", "NEC", "nec:0x5A,0x33", 90, ["ir_out1"]),
+        inject("ir_sam", "Samsung", "samsung:0x55,0x12", 130, ["ir_out1"]),
+        inject("ir_sony", "Sony", "sony:27,21", 170, ["ir_out1"]),
+        inject("ir_rc5", "RC5", "rc5:29,42", 210, ["ir_out1"]),
+        inject("ir_hold", "RC5, hold", "rc5:29,32", 250, ["ir_out1"], hold=True),
+        inject("ir_stop", "stop", "stop", 290, ["ir_out1"]),
+        ir_out("ir_out1", 190),
+
+        ex_comment("ir_c2", "2. Receive: press a key of a remote at the front IR window", 360, z),
+        {**ir_in("ir_in1", 410), "wires": [["ir_text"]]},
+        func("ir_text", z, "key text", js("ir-key-text.js"), 370, 410, [["ir_dbg1"]]),
+        debug("ir_dbg1", "key", 640, 410),
+
+        ex_comment("ir_c3", "3. Use a remote: keys change the volume and the source (your keys: function node \"keys\")", 480, z),
+        {**ir_in("ir_in2", 530), "wires": [["ir_keys"]]},
+        ex_sig("ir_vol", "volume now", "out.analog.master_volume", 160, 570, ["ir_keys"], z),
+        func("ir_keys", z, "keys", js("ir-remote-keys.js"), 370, 550, [["ir_set"]]),
+        ex_sig("ir_set", "set", "", 630, 550, [], z),
+
+        ex_comment("ir_c4", "4. Learn: click \"learn a key\", then press a key of any remote (c3-linux IR firmware only)", 640, z),
+        inject("ir_go", "learn a key", "learn", 690, ["ir_learn"]),
+        {**ir_in("ir_in3", 730), "wires": [["ir_learn"]]},
+        func("ir_learn", z, "learn", js("ir-learn.js"), 370, 710, [["ir_raw"], ["ir_dbg2"]], 2),
+        {"id": "ir_raw", "type": "c3-command", "z": z, "name": "raw mode", "x": 640, "y": 690, "wires": [[]]},
+        debug("ir_dbg2", "learned code", 650, 730),
+        inject("ir_again", "send the learned key", "", 790, ["ir_sendl"]),
+        func("ir_sendl", z, "learned code", js("ir-send-learned.js"), 390, 790, [["ir_out2"]]),
+        ir_out("ir_out2", 790),
+    ]
+
+
 TEMPLATE = sys.argv[2] if len(sys.argv) > 2 else ""
 if TEMPLATE == "cp3n":
     nodes = cp3n_nodes()
 elif TEMPLATE == "dmps3-front-panel":
     nodes = panel_nodes
+elif TEMPLATE == "dmps3-ir":
+    nodes = ir_nodes()
 elif TEMPLATE == "start":
     nodes = start_nodes()
 elif TEMPLATE == "cp3n-example":
     nodes = example_nodes()
 elif TEMPLATE != "dmps3":
-    sys.exit(f"unknown template {TEMPLATE!r}: start, dmps3, dmps3-front-panel, cp3n or cp3n-example")
+    sys.exit(f"unknown template {TEMPLATE!r}: start, dmps3, dmps3-front-panel, dmps3-ir, cp3n or cp3n-example")
 
 
 # ---- Layout: each connected chain of a tab is placed left to right by
@@ -834,7 +921,7 @@ def layout(nodes):
     return nodes + groups
 
 
-if TEMPLATE not in ("start", "cp3n-example"):
+if TEMPLATE not in ("start", "cp3n-example", "dmps3-ir"):
     nodes = layout(nodes)
 
 json.dump(nodes, open(sys.argv[1], "w"), indent=1)

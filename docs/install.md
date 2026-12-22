@@ -138,6 +138,7 @@ node-red-contrib-c3, and click Deploy:
 |---|---|
 | DMPS3 > Dashboard | The dashboard: temperatures, routing, audio, signals, MCUs, joins |
 | DMPS3 > Front panel | The front panel behavior of the stock firmware: the input buttons route, the LEDs show sync and route, the knob sets the volume |
+| DMPS3 > Example - IR | Small parts to read and change: send IR codes, show the keys of a remote, use them for the volume and the source, learn a key |
 | CP3N > Dashboard | The dashboard: unit state, COM ports, relays, versiports, joins, signals |
 | CP3N > Example - inputs and relays | A small flow by signal names to read and change: relay 1 follows I/O 1, an inject node pulses relay 2, I/O 2 switches relay 3 |
 

@@ -52,7 +52,7 @@ done
 echo "== Python and JSON"
 
 T=$(mktemp -d)
-for t in start dmps3 dmps3-front-panel cp3n cp3n-example; do
+for t in start dmps3 dmps3-front-panel dmps3-ir cp3n cp3n-example; do
 	python3 -I rootfs/mkflows.py "$T/$t.json" $t > /dev/null && python3 -I -m json.tool "$T/$t.json" > /dev/null ||
 		{ echo "FAIL: mkflows.py $t"; fail=1; }
 done

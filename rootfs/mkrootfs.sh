@@ -105,6 +105,7 @@ EOR
 	install -d $X/DMPS3 $X/CP3N
 	python3 -I /repo/rootfs/mkflows.py "$X/DMPS3/Dashboard.json" dmps3 >/dev/null
 	python3 -I /repo/rootfs/mkflows.py "$X/DMPS3/Front panel.json" dmps3-front-panel >/dev/null
+	python3 -I /repo/rootfs/mkflows.py "$X/DMPS3/Example - IR.json" dmps3-ir >/dev/null
 	python3 -I /repo/rootfs/mkflows.py "$X/CP3N/Dashboard.json" cp3n >/dev/null
 	python3 -I /repo/rootfs/mkflows.py "$X/CP3N/Example - inputs and relays.json" cp3n-example >/dev/null
 	# The signal tables: one for each entry of the compatible lists, from
@@ -115,7 +116,7 @@ EOR
 		[ -f "$f" ] && install -m 644 "$f" $R/usr/local/share/c3hwd/
 	done
 	install -d $R/etc/c3hwd
-	# The IR controller firmware of the DMPS3, for its update. Nothing
+	# The IR controller firmware of the DMPS3, for "c3hwd irc update". Nothing
 	# installs it by itself, and the first load needs an SWD probe.
 	install -d $R/usr/local/share/c3hwd/irc-fw
 	install -m 644 /irc-fw/irc-a.bin /irc-fw/irc-b.bin $R/usr/local/share/c3hwd/irc-fw/
@@ -165,6 +166,7 @@ EOR
 		var/lib/node-red/node_modules/node-red-contrib-c3/c3.js \
 		var/lib/node-red/flows.json var/lib/node-red/node_modules/node-red-contrib-c3/examples/DMPS3/Dashboard.json \
 		"var/lib/node-red/node_modules/node-red-contrib-c3/examples/DMPS3/Front panel.json" \
+		"var/lib/node-red/node_modules/node-red-contrib-c3/examples/DMPS3/Example - IR.json" \
 		var/lib/node-red/node_modules/node-red-contrib-c3/examples/CP3N/Dashboard.json; do
 		[ -e "$R/$p" ] || { echo "ERROR: no /$p in the root file system"; exit 1; }
 	done
