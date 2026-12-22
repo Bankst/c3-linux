@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 pub const SLOTS: [u32; 2] = [0x0800_4000, 0x0801_0000];
 /// Where the images are when the request gives no "dir".
 pub const DIR: &str = "/usr/local/share/c3hwd/irc-fw";
+pub const SUB_INFO: u8 = 0x11;
 pub const SUB_BEGIN: u8 = 0x15;
 pub const SUB_DATA: u8 = 0x16;
 pub const SUB_END: u8 = 0x17;

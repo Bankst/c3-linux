@@ -72,6 +72,18 @@ faults, hangs or does not talk to the OUT falls back to the old image
 after 3 starts. A rollback goes only to a confirmed image. With no bootable slot, the stage enters the
 stock loader, so the OUT can upload the stock image.
 
+On the unit:
+
+```
+c3hwd irc                # the version, the slots and the images of this system
+c3hwd irc update         # write the images of this system
+c3hwd irc rollback       # back to the image in the other slot
+c3hwd irc reset          # restart the IR controller
+```
+
+A new c3-linux system can bring new images. Run `c3hwd irc update` to
+install them. Send no IR codes during an update.
+
 The update (c3hwd `{"cmd":"irc","op":"update"}`, see `c3hwd/src/ircfw.rs`):
 
 1. c3hwd asks for the slot status and takes the image of the slot that

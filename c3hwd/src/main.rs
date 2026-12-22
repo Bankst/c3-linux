@@ -1688,8 +1688,9 @@ fn main() {
         Some("trace") => tools::trace(&a[2..]),
         Some("signals") => tools::signals(&a[2..]),
         Some("console") => tools::console(&a[2..]),
+        Some("irc") => tools::irc(&a[2..]),
         _ => {
-            eprintln!("usage: c3hwd serve [SOCKET] [GROUP] | probe | usb | rcon <in|out> \"CMD\" | watch [FILTER] | joins [FILTER] [--tsv] | signals [PATTERN] [--all] | trace [on|off] | console <in|out|iop> LINE");
+            eprintln!("usage: c3hwd serve [SOCKET] [GROUP] | probe | usb | rcon <in|out> \"CMD\" | watch [FILTER] | joins [FILTER] [--tsv] | signals [PATTERN] [--all] | trace [on|off] | console <in|out|iop> LINE | irc [status|update [DIR]|rollback|reset]");
             eprintln!("{}", tools::FILTER_HELP);
             2
         }

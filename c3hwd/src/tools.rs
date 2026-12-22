@@ -21,11 +21,16 @@
 //!       One line to the console of an MCU, through the running daemon,
 //!       and the reply. (c3hwd rcon does the same with the daemon
 //!       stopped.)
+//!   c3hwd irc [status|update [DIR]|rollback|reset]
+//!       The c3-linux firmware of the DMPS3 IR controller (irc-fw): its
+//!       version and slots, the update to the images of this system (or
+//!       of DIR), the way back to the other slot, a restart.
 
+use crate::ircfw;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const SOCK: &str = "/run/c3hwd.sock";
 
@@ -518,6 +523,115 @@ pub fn console(args: &[String]) -> i32 {
     }
 }
 
+/// Sends an irc request and waits for the event with its reply.
+fn irc_ask(op: &str, sub: u8) -> Result<Value, String> {
+    let mut s = connect()?;
+    s.set_read_timeout(Some(Duration::from_millis(1500))).map_err(|e| e.to_string())?;
+    writeln!(s, "{}", json!({"cmd": "subscribe"})).map_err(|e| e.to_string())?;
+    let mut r = BufReader::new(s);
+    let mut line = String::new();
+    // The reply to "subscribe": from here on no event is lost.
+    r.read_line(&mut line).map_err(|e| e.to_string())?;
+    request(&json!({"cmd": "irc", "op": op}))?;
+    let end = Instant::now() + Duration::from_millis(1500);
+    while Instant::now() < end {
+        line.clear();
+        if !matches!(r.read_line(&mut line), Ok(n) if n > 0) {
+            break;
+        }
+        let Ok(e) = serde_json::from_str::<Value>(&line) else { continue };
+        if e["ev"] == "irc" && e["sub"] == sub {
+            return Ok(e);
+        }
+    }
+    Err("no reply: the stock IR controller firmware runs (the first load of the c3-linux firmware needs an SWD probe: irc-fw/README.md)".into())
+}
+
+/// The lines of "c3hwd irc status" for the slots of a status event.
+fn irc_slot_lines(st: &Value) -> Vec<String> {
+    let Some(slots) = st["slots"].as_array() else { return vec![] };
+    slots
+        .iter()
+        .map(|s| {
+            let state = if s["image_ok"] != true {
+                "empty"
+            } else if s["failed"] == true {
+                "not used (did not start, or rolled back)"
+            } else if s["confirmed"] == true {
+                "good"
+            } else if s["bootable"] == true {
+                "on trial"
+            } else {
+                "not complete"
+            };
+            let runs = if s["slot"] == st["running"] { " (runs)" } else { "" };
+            format!("slot {}:    {}{}", s["slot"].as_str().unwrap_or("?"), state, runs)
+        })
+        .collect()
+}
+
+fn irc_status() -> Result<(), String> {
+    let info = irc_ask("info", ircfw::SUB_INFO)?;
+    println!("firmware:  {}", info["text"].as_str().unwrap_or("?"));
+    for l in irc_slot_lines(&irc_ask("status", ircfw::SUB_STATUS)?["status"]) {
+        println!("{}", l);
+    }
+    let here = std::fs::read(format!("{}/irc-a.bin", ircfw::DIR)).map_err(|e| e.to_string()).and_then(|b| ircfw::image(&b));
+    match here {
+        Ok(i) => println!("available: {} ({})", i.version, ircfw::DIR),
+        Err(_) => println!("available: no images in {}", ircfw::DIR),
+    }
+    Ok(())
+}
+
+/// A rollback or a reset, then the status after the restart.
+fn irc_restart(op: &str, sub: u8) -> Result<(), String> {
+    let r = irc_ask(op, sub)?;
+    // The reply to a rollback has a status code, a reset has no data.
+    let code = r["data"].as_str().and_then(|d| u8::from_str_radix(d.get(..2)?, 16).ok()).unwrap_or(ircfw::ST_OK);
+    if code != ircfw::ST_OK {
+        return Err(format!("{}: the other slot has no confirmed image", op));
+    }
+    std::thread::sleep(Duration::from_millis(1000));
+    irc_status()
+}
+
+fn irc_run(args: &[&str]) -> Option<Result<(), String>> {
+    Some(match args {
+        [] | ["status"] => irc_status(),
+        ["update"] | ["update", _] => {
+            let mut req = json!({"cmd": "irc", "op": "update"});
+            if let Some(dir) = args.get(1) {
+                // c3hwd has another working directory.
+                match std::fs::canonicalize(dir) {
+                    Ok(p) => req["dir"] = json!(p),
+                    Err(e) => return Some(Err(format!("{}: {}", dir, e))),
+                }
+            }
+            request(&req).map(|r| {
+                println!("slot {}: {} runs ({} bytes)", r["slot"].as_str().unwrap_or("?"), r["version"].as_str().unwrap_or("?"), r["bytes"]);
+            })
+        }
+        ["rollback"] => irc_restart("rollback", ircfw::SUB_ROLLBACK),
+        ["reset"] => irc_restart("reset", ircfw::SUB_RESET),
+        _ => return None,
+    })
+}
+
+pub fn irc(args: &[String]) -> i32 {
+    match irc_run(&args.iter().map(String::as_str).collect::<Vec<_>>()) {
+        Some(Ok(())) => 0,
+        Some(Err(e)) => {
+            eprintln!("c3hwd irc: {}", e);
+            1
+        }
+        None => {
+            eprintln!("usage: c3hwd irc [status|update [DIR]|rollback|reset]");
+            2
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -588,6 +702,19 @@ mod tests {
         assert!(console_request(&args("in")).is_err());
         assert!(console_request(&args("left VER")).is_err());
         assert!(console_request(&[]).is_err());
+    }
+
+    #[test]
+    fn irc_slots() {
+        // Slot a runs and is confirmed, slot b is empty.
+        let st = ircfw::status(&[0, 0x17, 1, 0, 0, 0, 0xFF, 0xFF, 0]).unwrap();
+        assert_eq!(irc_slot_lines(&st), ["slot a:    good (runs)", "slot b:    empty"]);
+        // Slot b runs on trial (not confirmed yet).
+        let st = ircfw::status(&[1, 0x17, 1, 0, 0, 0x13, 2, 0, 1]).unwrap();
+        assert_eq!(irc_slot_lines(&st), ["slot a:    good", "slot b:    on trial (runs)"]);
+        let st = ircfw::status(&[0, 0x17, 1, 0, 0, 0x0B, 2, 0, 3]).unwrap();
+        assert_eq!(irc_slot_lines(&st)[1], "slot b:    not used (did not start, or rolled back)");
+        assert!(irc_run(&["bogus"]).is_none());
     }
 
     #[test]
