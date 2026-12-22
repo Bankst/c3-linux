@@ -37,6 +37,7 @@
 
 #define RX_MAX 256          /* times in one received frame */
 #define RX_GAP_US 5500      /* a space this long ends a frame */
+#define RX_MARK_US 12000    /* so does a mark: longer than the 9 ms of NEC */
 #define ATTENTION_REPEAT_MS 200
 /* A new image with no packet from the OUT in this time resets, and so
  * uses one of its tries. It must be shorter than the 2 s that the OUT
@@ -392,6 +393,12 @@ static void rx_init(void)
 	irq_enable(IRQ_TIM4);
 }
 
+/* The time with no edge that ends the frame, in the present mark or space. */
+static uint16_t rx_limit(void)
+{
+	return rx_in_mark ? RX_MARK_US : RX_GAP_US;
+}
+
 static void rx_end(void)
 {
 	/* A frame ends in a space (the receiver is idle again). */
@@ -416,7 +423,7 @@ void tim4_isr(void)
 		TIM_SR(TIM4_BASE) = ~TIM_SR_CC3OF;
 		/* The timeout and this edge came together: end the old frame
 		 * first. */
-		if (rx_active && (uint16_t)(t - rx_last) > RX_GAP_US)
+		if (rx_active && (uint16_t)(t - rx_last) > rx_limit())
 			rx_end();
 		if (!rx_active) {
 			rx_active = 1;
@@ -427,7 +434,7 @@ void tim4_isr(void)
 		rx_last = t;
 		rx_in_mark = !rx_in_mark;
 		TIM_CCER(TIM4_BASE) ^= TIM_CCER_CC3P;   /* the other edge next */
-		TIM_CCR1(TIM4_BASE) = (uint16_t)(t + RX_GAP_US);
+		TIM_CCR1(TIM4_BASE) = (uint16_t)(t + rx_limit());
 		TIM_SR(TIM4_BASE) = ~TIM_SR_CC1IF;
 		TIM_DIER(TIM4_BASE) |= TIM_DIER_CC1IE;
 	}

@@ -14,7 +14,10 @@ front IR window. This firmware keeps the stock interface and adds:
 - updates from Linux after the first load by SWD: two app slots, a CRC
   check, and a fall back to the old image when a new one does not start.
 
-**Status: built and tested on the host only. It has not run on a unit.**
+**Status: runs on one DMPS3.** Tested there: the first load by SWD, all
+receive formats and the IR output (IR OUT in front of the IR window),
+update, rollback and a restart of the unit. Not tested: real remotes,
+1-way serial, and the way back with `IRPROG`.
 Nothing in c3-linux installs it yet: the images are not in the root file
 system.
 
@@ -116,7 +119,7 @@ not in this repository).
 | `79 PP FL NB A1 A0 C1 C0 V...` | to Linux | Key of any protocol: protocol, flags (bit 0 repeat, bit 1 toggle), data bits, address, command, data bits in send order |
 | `7A SQ PT FL t1 t0 ...` | to Linux | Raw mode: the mark/space times of one frame in us, in parts of 17 times. FL bit 0 = last part |
 | `7F SUB ...` | to Linux | Reply to a c3 command |
-| `xx LL 16 C3 11` | from Linux | Info: reply `7F 11 "c3-linux irc 0.2"` |
+| `xx LL 16 C3 11` | from Linux | Info: reply `7F 11 "c3-linux irc 0.3"` |
 | `xx LL 16 C3 12 P` | from Linux | Gate level of a mark: 0 high (default), 1 low |
 | `xx LL 16 C3 13 R` | from Linux | Raw mode off/on |
 | `xx LL 16 C3 14 E` | from Linux | Key reports off/on |
@@ -215,7 +218,7 @@ With the probe: write the backup.
 ## Test plan on the unit
 
 1. Restart the DMPS3. `{"cmd":"irc","op":"info"}` must give the event
-   `irc` with the text "c3-linux irc 0.2". No reply: the stock firmware
+   `irc` with the text "c3-linux irc 0.3". No reply: the stock firmware
    runs (the OUT may have reloaded it).
 2. `{"cmd":"irc","op":"reset"}`, then `info` again: the IRC must come
    back. This tests that the stock loader starts the stage after a plain

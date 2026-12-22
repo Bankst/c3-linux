@@ -30,7 +30,7 @@
 
 #include "layout.h"
 
-#define FW_VERSION "0.2"
+#define FW_VERSION "0.3"
 
 struct img_header {
 	uint32_t magic;
