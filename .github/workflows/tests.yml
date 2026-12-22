@@ -44,11 +44,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: install the Cortex-M compiler
-        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi
-      - name: make test fw
-        run: make -C irc-fw test fw
+      - name: irc-fw/build.sh
+        run: ./irc-fw/build.sh work/irc-fw out
       - uses: actions/upload-artifact@v4
         with:
           name: irc-fw
-          path: irc-fw/out/*.bin
+          path: out/irc-fw/*.bin

@@ -6,7 +6,8 @@
 #
 #   rootfs/mkrootfs.sh <bin-dir> <out-dir>
 #
-# <bin-dir> holds the armv7 binaries c3hwd and c3-update.
+# <bin-dir> holds the armv7 binaries c3hwd and c3-update, and the IR
+# controller images irc-fw/irc-a.bin and irc-fw/irc-b.bin.
 #
 # The build runs in an armv7 Alpine container (an arm64 host runs it
 # natively, another host needs qemu-user binfmt), so the owners, the modes
@@ -27,14 +28,15 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 BIN=$(cd "$1" && pwd)
 OUT=$(mkdir -p "$2" && cd "$2" && pwd)
-for b in c3hwd c3-update; do
-	[ -s "$BIN/$b" ] || { echo "ERROR: no $b binary in $BIN" >&2; exit 1; }
+for b in c3hwd c3-update irc-fw/irc-a.bin irc-fw/irc-b.bin; do
+	[ -s "$BIN/$b" ] || { echo "ERROR: no $b in $BIN" >&2; exit 1; }
 done
 ALPINE_IMAGE=${ALPINE_IMAGE:-alpine:3.24}
 
 echo "== build the root file system (Alpine armv7)"
 docker run --rm --platform linux/arm/v7 \
-	-v "$REPO:/repo:ro" -v "$BIN/c3hwd:/c3hwd:ro" -v "$BIN/c3-update:/c3-update:ro" -v "$OUT:/out" \
+	-v "$REPO:/repo:ro" -v "$BIN/c3hwd:/c3hwd:ro" -v "$BIN/c3-update:/c3-update:ro" \
+	-v "$BIN/irc-fw:/irc-fw:ro" -v "$OUT:/out" \
 	-e OWNER="$(id -u):$(id -g)" "$ALPINE_IMAGE" sh -euc '
 	apk add -q --no-cache tar nodejs npm python3 >/dev/null
 	R=/tmp/root
@@ -113,6 +115,10 @@ EOR
 		[ -f "$f" ] && install -m 644 "$f" $R/usr/local/share/c3hwd/
 	done
 	install -d $R/etc/c3hwd
+	# The IR controller firmware of the DMPS3, for its update. Nothing
+	# installs it by itself, and the first load needs an SWD probe.
+	install -d $R/usr/local/share/c3hwd/irc-fw
+	install -m 644 /irc-fw/irc-a.bin /irc-fw/irc-b.bin $R/usr/local/share/c3hwd/irc-fw/
 
 	echo "== services"
 	svc() {
@@ -153,7 +159,8 @@ EOR
 	echo "== check"
 	for p in sbin/openrc usr/sbin/dropbear usr/sbin/sshd usr/sbin/i2cget usr/sbin/i2cset usr/bin/gpioget usr/bin/gpioset sbin/sfdisk \
 		sbin/mkfs.ext4 sbin/mkfs.vfat usr/sbin/chronyd sbin/apk usr/bin/python3 usr/bin/node usr/bin/lsusb \
-		usr/local/bin/c3hwd usr/local/sbin/c3-update sbin/c3-init sbin/e2fsck usr/local/lib/node_modules/node-red/red.js \
+		usr/local/bin/c3hwd usr/local/share/c3hwd/irc-fw/irc-a.bin usr/local/share/c3hwd/irc-fw/irc-b.bin \
+		usr/local/sbin/c3-update sbin/c3-init sbin/e2fsck usr/local/lib/node_modules/node-red/red.js \
 		var/lib/node-red/node_modules/@flowfuse/node-red-dashboard/package.json \
 		var/lib/node-red/node_modules/node-red-contrib-c3/c3.js \
 		var/lib/node-red/flows.json var/lib/node-red/node_modules/node-red-contrib-c3/examples/DMPS3/Dashboard.json \

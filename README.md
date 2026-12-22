@@ -63,6 +63,7 @@ the CP3N, and the front USB port with macOS, Linux and Windows 11 hosts.
 | `kernel/` | The kernel base (`KERNEL_REV`), the device tree and config patches and the build script |
 | `c3hwd/` | The hardware daemon (Rust) |
 | `c3-update/` | The update tool (Rust): signed bundles, A/B slots |
+| `irc-fw/` | An open firmware for the IR controller of the DMPS3 (optional, the first load needs an SWD probe) |
 | `node-red-contrib-c3/` | The Node-RED nodes for c3hwd |
 | `rootfs/` | The root file system: the services, the Node-RED versions, the flow templates and the signal table |
 | `image/` | The card image |

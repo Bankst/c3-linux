@@ -19,8 +19,8 @@ receive formats and the IR output (IR OUT in front of the IR window),
 update, rollback, a restart of the unit, and the way back with `IRPROG`
 (the flash is then equal to the backup). Not tested: real remotes and
 1-way serial.
-Nothing in c3-linux installs it yet: the images are not in the root file
-system.
+The images are in the c3-linux system, but nothing installs them by
+itself. Without this firmware the unit keeps the stock one (RC5 only).
 
 ## Files
 
@@ -40,8 +40,10 @@ system.
 | `tools/mkimage.py` | Writes the length and CRC into an image, makes the SWD file |
 | `test/` | Host tests: 87 decoder frames (with receiver distortion and jitter), link, packets, transmit, serial, keys, slots and updates on a simulated flash (also a power cut at each flash operation) |
 
-Build on the build host: `make test` and `make fw`. It needs gcc,
-python3 and arm-none-eabi-gcc. `make fw` gives:
+`irc-fw/build.sh <work-dir> <out-dir>` runs the tests and the build in a
+container (`build.sh` of the repository uses it). Without a container:
+`make test` and `make fw`, with gcc, python3 and arm-none-eabi-gcc.
+`make fw` gives:
 
 | File | What |
 |---|---|

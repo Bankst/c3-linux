@@ -84,7 +84,7 @@
 //!   {"ev":"ir_learn","times_us":[...],"pronto":"..."} for each received frame.
 //!   op "status" (event with "status": running slot, state of slot a and b), "reset",
 //!   "rollback" (back to the other slot), "update" (optional "dir" with irc-a.bin and
-//!   irc-b.bin, default /usr/share/c3hwd/irc-fw, "chunk" bytes per part): writes the
+//!   irc-b.bin, default /usr/local/share/c3hwd/irc-fw, "chunk" bytes per part): writes the
 //!   slot that does not run, restarts the IR controller in it and replies when the new
 //!   image answers (ircfw.rs). Send no IR codes during an update.
 //! Port events: {"ev":"com_rx","text","hex"}, {"ev":"com_cts","on"},

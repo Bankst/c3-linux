@@ -1,0 +1,6 @@
+# The Cortex-M3 compiler for the IR controller firmware (irc-fw), and gcc
+# for its host tests.
+FROM debian:trixie
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      gcc-arm-none-eabi libnewlib-arm-none-eabi gcc libc6-dev make python3 \
+    && rm -rf /var/lib/apt/lists/*

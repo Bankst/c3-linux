@@ -58,11 +58,12 @@ each with a `.sha256` file. The version is `c3-linux-<UTC date>-<time>`
 | Kernel | `kernel/build-kernel.sh` | `zImage`, `imx53-crestron-dmps3-4k-100-c.dtb`, `imx53-crestron-cp3n.dtb`, `kernel.config`, `kernel.release` |
 | c3hwd | `c3hwd/build.sh` | `c3hwd` (static armv7 musl binary). The unit tests run first. |
 | c3-update | `c3-update/build.sh` | `c3-update` (static armv7 musl binary). The unit tests run first. |
+| IR controller firmware | `irc-fw/build.sh` | `irc-fw/irc-a.bin`, `irc-fw/irc-b.bin` (updates from Linux), `irc-fw/irc-swd.bin` (first load by SWD). The host tests run first. |
 | Root file system | `rootfs/mkrootfs.sh` | `rootfs.tar`, `rootfs.manifest` |
 | Card image | `image/mkcard.sh` (as root in the build container) | `rootfs.ext4`, `<version>.img.zst` |
 | Update bundle | `build.sh` (with `--sign`) | `<version>.c3up` |
 
-`SKIP="uboot kernel c3hwd c3-update rootfs"` skips steps and uses the parts of an earlier run in
+`SKIP="uboot kernel c3hwd c3-update irc-fw rootfs"` skips steps and uses the parts of an earlier run in
 `out/`.
 
 ## Sources and versions
@@ -101,8 +102,8 @@ JSON files, the flows of `rootfs/mkflows.py` and the signal table.
 
 The GitHub workflows:
 
-- `tests.yml` (each push): the lint, and the unit tests and armv7 builds
-  of c3hwd and c3-update.
+- `tests.yml` (each push): the lint, the unit tests and armv7 builds of
+  c3hwd and c3-update, and the tests and the build of irc-fw.
 - `image.yml` (manual, or a tag `v*`): the public card image. With the
   secret `C3_UPDATE_KEY` (the minisign secret key of `keys/release.pub`,
   with no password), also the signed update bundle. The image trusts

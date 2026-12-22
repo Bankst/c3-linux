@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Build the card image and the update bundle for the Crestron i.MX53 units
-# from source: U-Boot, the kernel, c3hwd, c3-update, the root file system,
-# the card image and the bundle.
+# from source: U-Boot, the kernel, c3hwd, c3-update, the IR controller
+# firmware, the root file system, the card image and the bundle.
 #
 #   ./build.sh [--public] [--keys <file>] [--unit <unit-config.bin>]
 #              [--sign <key>] [--trust <file.pub>]... <work-dir> <out-dir>
@@ -20,11 +20,11 @@
 # <out-dir>       gets <version>.img.zst (the card image), <version>.c3up
 #                 (the update bundle, with --sign), their .sha256 files and
 #                 the parts (u-boot.imx, zImage, the DTBs, c3hwd, c3-update,
-#                 rootfs.tar, rootfs.ext4)
+#                 irc-fw/, rootfs.tar, rootfs.ext4)
 # Give --public, --keys or both. An image without a trusted key accepts no
 # update bundle. Needs docker, git, zstd and an armv7 container runtime
 # (qemu-user binfmt on a host that is not arm).
-# Env: SKIP="uboot kernel c3hwd c3-update rootfs"  skip these steps and use
+# Env: SKIP="uboot kernel c3hwd c3-update irc-fw rootfs"  skip these steps and use
 #      the parts of an earlier run in <out-dir>
 #      VERSION  the name of the build (default c3-linux-<UTC date>-<time>)
 set -eu
@@ -61,6 +61,7 @@ skip uboot || "$REPO/uboot/build-uboot.sh" "$WORK" "$OUT"
 skip kernel || "$REPO/kernel/build-kernel.sh" "$WORK" "$OUT"
 skip c3hwd || "$REPO/c3hwd/build.sh" "$WORK/c3hwd" "$OUT"
 skip c3-update || "$REPO/c3-update/build.sh" "$WORK/c3-update" "$OUT"
+skip irc-fw || "$REPO/irc-fw/build.sh" "$WORK/irc-fw" "$OUT"
 skip rootfs || "$REPO/rootfs/mkrootfs.sh" "$OUT" "$OUT"
 
 echo "== card image $VERSION"
