@@ -153,5 +153,8 @@ static inline void irq_priority(int n, uint8_t prio) { NVIC_IPR8(n) = prio; }
 static inline void irq_disable(int n) { NVIC_ICER(n / 32) = 1u << (n % 32); }
 static inline void irq_off(void) { __asm__ volatile("cpsid i" ::: "memory"); }
 static inline void irq_on(void) { __asm__ volatile("cpsie i" ::: "memory"); }
+/* The stock loader starts the app with BASEPRI 0xF0, which masks the
+ * interrupts of the lowest priority (SysTick). */
+static inline void basepri_clear(void) { __asm__ volatile("msr basepri, %0" : : "r"(0u) : "memory"); }
 
 #endif

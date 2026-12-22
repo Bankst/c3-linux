@@ -27,6 +27,9 @@
 #define IMG_MAX         SLOT_STATE_OFF
 #define WRITE_START     SLOT_A        /* nothing below is ever written */
 #define WRITE_END       0x0801C000u
+#define STAGE_CRC_OFF   (STAGE_SIZE - 2)  /* loader CRC of the stage */
+/* RAM 0x20000000-0x2000000F: the mode word of the stock loader ("UPG\0"
+ * and others, then 0xF0). The links leave it out (stage.ld, app.ld). */
 #define RAM_BASE        0x20000000u
 #define RAM_SIZE        0x5000u
 

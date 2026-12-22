@@ -88,8 +88,17 @@ From a static analysis of the stock IRC and OUT firmware (the notes are
 not in this repository).
 
 - App at 0x08003800, vector table of 59 entries, the 36-byte app header
-  of the stock image at 0x080038EC. The loader (0x08000000-0x080037FF)
-  stays as it is.
+  at 0x080038EC. The loader (0x08000000-0x080037FF) stays as it is.
+- Before the loader starts the app, it checks the app header: the prefix
+  starts with "IR", and the CRC-16/XMODEM of a range is the 16-bit word
+  at an address, both given in the header. The stage header gives the
+  stage itself, and `mkimage.py swd` writes the CRC into its last 2
+  bytes. `mkimage.py check` does the same check on a file.
+- The loader starts the app with BASEPRI 0xF0 and VTOR on the loader. The
+  stage and the app set both again.
+- The loader reads its mode from the word at RAM 0x20000000 ("UPG\0" =
+  wait for an upload, and others) after each reset, also a watchdog or
+  NRST reset. The links leave 0x20000000-0x2000000F free.
 - Ready packet `02 03 18 07 09` after the start, identify reply
   `02 1F 05 00 00 "IRController [v1.2456.00042]"`. With any other
   version, the OUT reloads the stock image at its next start.
@@ -107,7 +116,7 @@ not in this repository).
 | `79 PP FL NB A1 A0 C1 C0 V...` | to Linux | Key of any protocol: protocol, flags (bit 0 repeat, bit 1 toggle), data bits, address, command, data bits in send order |
 | `7A SQ PT FL t1 t0 ...` | to Linux | Raw mode: the mark/space times of one frame in us, in parts of 17 times. FL bit 0 = last part |
 | `7F SUB ...` | to Linux | Reply to a c3 command |
-| `xx LL 16 C3 11` | from Linux | Info: reply `7F 11 "c3-linux irc 0.1"` |
+| `xx LL 16 C3 11` | from Linux | Info: reply `7F 11 "c3-linux irc 0.2"` |
 | `xx LL 16 C3 12 P` | from Linux | Gate level of a mark: 0 high (default), 1 low |
 | `xx LL 16 C3 13 R` | from Linux | Raw mode off/on |
 | `xx LL 16 C3 14 E` | from Linux | Key reports off/on |
@@ -149,9 +158,21 @@ with no reply means that the stock firmware runs. c3hwd: `{"cmd":"irc",
 Linux cannot do the first load: the OUT uploads only its own embedded
 stock image (IRPROG, or at its start when the version reply is wrong).
 After the first load, updates come from Linux (see above). The first load
-needs an SWD probe (for example an ST-Link) on the IRC: SWDIO = PA13, SWCLK =
-PA14, GND, 3.3 V reference, and NRST if available. The pads on the board
-are not known yet.
+needs an SWD probe (for example an ST-Link or a CMSIS-DAP probe) on the
+IRC (U13, STM32F103CB). The DMPS3 has a 2x5 JTAG header for it (odd pins
+in one row):
+
+| Pin | Signal | Pin | Signal |
+|---|---|---|---|
+| 1 | GND | 2 | SWCLK (PA14) |
+| 3 | 3.3 V (probe VTref) | 4 | PB3 (TDO, SWO) |
+| 5 | PB4 (NJTRST) | 6 | SWDIO (PA13) |
+| 7 | not known | 8 | NRST |
+| 9 | GND | 10 | PA15 (TDI) |
+
+Do not connect the 3.3 V output of the probe. For a CMSIS-DAP probe, use
+`-f interface/cmsis-dap.cfg -c "transport select swd"` in place of
+`-f interface/stlink.cfg` below.
 
 Rules:
 
@@ -159,9 +180,9 @@ Rules:
    Removing it erases the whole flash, also the loader. Without the
    loader, the OUT can no longer restore the stock image.
 2. Back up the whole flash first.
-3. Look at the loader in the backup (0x08000000-0x080037FF) before you
-   write: find out whether it checks the app (header, CRC) before it
-   starts it. If it does, the stage must pass that check.
+3. Run `python3 tools/mkimage.py check BACKUP 0x08000000` on the backup:
+   the stock app must pass. A loader that fails this check is not the
+   loader this firmware was made for: stop.
 4. Erase and write only 0x08003800-0x0801FBFF. Keep the loader and the
    last page.
 
@@ -180,16 +201,21 @@ openocd -f interface/stlink.cfg -f target/stm32f1x.cfg \
 
 If `options_read` shows read protection, stop: do not continue.
 
+After a session, the core must run with debug off: a halted IRC does
+not answer the OUT. A reset of the IRC can halt it at the reset vector
+while debug is on. Check DHCSR (0xE000EDF0) and write 0xA05F0000 to it.
+
 The way back to the stock firmware, without the probe:
 `c3hwd console out IRPROG`, or a restart of the unit if the new firmware
-does not answer the version request. The stock image then overwrites the
-stage and slot A. To use this firmware again, load it by SWD again.
+does not answer the version request. The loader then erases
+0x08003800-0x0801FBFF (the stage, both slots and their state pages) and
+writes the stock image. To use this firmware again, load it by SWD again.
 With the probe: write the backup.
 
 ## Test plan on the unit
 
 1. Restart the DMPS3. `{"cmd":"irc","op":"info"}` must give the event
-   `irc` with the text "c3-linux irc 0.1". No reply: the stock firmware
+   `irc` with the text "c3-linux irc 0.2". No reply: the stock firmware
    runs (the OUT may have reloaded it).
 2. `{"cmd":"irc","op":"reset"}`, then `info` again: the IRC must come
    back. This tests that the stock loader starts the stage after a plain
@@ -216,10 +242,7 @@ With the probe: write the backup.
 ## Not known yet (test with a scope or on the unit)
 
 - The gate level in a mark (setting 12 exists for this).
-- How PA1, PA2, PA6 and PB10 combine at the IR OUT terminal.
-- Whether the loader checks the app (header, checksum) before it starts
-  it. If it does not start this app, the IRC does not answer, and the
-  OUT reloads the stock image at its next start.
+- How PA1, PA2, PA6 and PB10 combine at the IR OUT jack.
 - The time from reset to the ready packet (the OUT waits 2 s).
 - The longest type 0x16 packet that the OUT forwards. The update uses
   parts of 128 bytes (option `chunk`).

@@ -5,9 +5,13 @@
   mkimage.py fix APP.bin BASE        pad to 4 bytes, write len and crc
                                      into the image header
   mkimage.py swd STAGE.bin A.bin OUT one file for the first load by SWD
-                                     at 0x08003800: the stage, slot A,
-                                     the state page of slot A (seq 1,
-                                     confirmed) and an empty slot B
+                                     at 0x08003800: the stage with its
+                                     loader CRC, slot A, the state page
+                                     of slot A (seq 1, confirmed) and an
+                                     empty slot B
+  mkimage.py check FILE [BASE]       the check of the stock loader on a
+                                     flash image that starts at
+                                     0x08003800 (or at BASE)
 """
 import struct
 import sys
@@ -20,6 +24,8 @@ HDR_OFF = 0xEC
 CRC_OFF = HDR_OFF + 12
 MAGIC = 0x52493343
 SLOT_A = 0x08004000
+STAGE = 0x08003800
+LOADER_HDR = 0x080038EC     # app header that the stock loader reads
 
 
 def fix(path, base):
@@ -38,16 +44,50 @@ def fix(path, base):
     print('%s: %d bytes, crc %08x' % (path, len(img), crc))
 
 
+def crc16_xmodem(data):
+    """CRC-16/XMODEM (poly 0x1021, init 0), as the stock loader."""
+    crc = 0
+    for b in data:
+        crc ^= b << 8
+        for _ in range(8):
+            crc = (crc << 1) ^ 0x1021 if crc & 0x8000 else crc << 1
+        crc &= 0xFFFF
+    return crc
+
+
+def loader_check(img, base=STAGE):
+    """The check of the stock loader before it starts the app: the
+    header prefix starts with "IR", and the CRC-16 of crc_start..crc_end
+    (inclusive) is the 16-bit word at crc_addr. None or the error."""
+    h = LOADER_HDR - base
+    if len(img) < h + 0x24:
+        return 'no app header'
+    crc_addr, start, end = struct.unpack_from('<III', img, h)
+    if img[h + 12:h + 14] != b'IR':
+        return 'the header prefix is not "IR"'
+    a, s, e = crc_addr - base, start - base, end - base
+    if not (0 <= s <= e < len(img) and 0 <= a <= len(img) - 2):
+        return 'the CRC range is outside the image'
+    crc = crc16_xmodem(img[s:e + 1])
+    if crc != struct.unpack_from('<H', img, a)[0]:
+        return 'CRC %04x, stored %04x' % (crc, struct.unpack_from('<H', img, a)[0])
+    return None
+
+
 def swd(stage_path, a_path, out_path):
     stage = open(stage_path, 'rb').read()
     a = open(a_path, 'rb').read()
-    if len(stage) > STAGE_SIZE:
-        sys.exit('the stage is %d bytes, more than %d' % (len(stage), STAGE_SIZE))
+    if len(stage) > STAGE_SIZE - 2:
+        sys.exit('the stage is %d bytes, more than %d' % (len(stage), STAGE_SIZE - 2))
     if struct.unpack_from('<I', a, HDR_OFF + 4)[0] != SLOT_A:
         sys.exit('%s is not linked for slot A' % a_path)
     # seq 1, confirmed, not failed, no tries used, check word ~seq
     state = struct.pack('<7H', 1, 0, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFE)
-    out = stage + b'\xff' * (STAGE_SIZE - len(stage))
+    out = bytearray(stage + b'\xff' * (STAGE_SIZE - len(stage)))
+    struct.pack_into('<H', out, STAGE_SIZE - 2, crc16_xmodem(out[:STAGE_SIZE - 2]))
+    err = loader_check(out)
+    if err:
+        sys.exit('%s: the stock loader would not start the stage: %s' % (stage_path, err))
     out += a + b'\xff' * (STATE_OFF - len(a))
     out += state + b'\xff' * (0x400 - len(state))
     # Slot B empty, also with a tool that erases only what it writes: an
@@ -62,5 +102,10 @@ if __name__ == '__main__':
         fix(sys.argv[2], int(sys.argv[3], 0))
     elif len(sys.argv) == 5 and sys.argv[1] == 'swd':
         swd(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif len(sys.argv) in (3, 4) and sys.argv[1] == 'check':
+        img = open(sys.argv[2], 'rb').read()
+        err = loader_check(img, int(sys.argv[3], 0) if len(sys.argv) == 4 else STAGE)
+        print('%s: %s' % (sys.argv[2], err or 'the stock loader starts it'))
+        sys.exit(1 if err else 0)
     else:
         sys.exit(__doc__)

@@ -31,6 +31,7 @@ void reset_handler(void)
 	/* The loader may have left interrupts and peripherals on: start
 	 * with all interrupts off, as after a reset. */
 	irq_off();
+	basepri_clear();
 	NVIC_ICER(0) = 0xFFFFFFFFu;
 	NVIC_ICER(1) = 0xFFFFFFFFu;
 	SYST_CSR = 0;

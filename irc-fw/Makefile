@@ -48,6 +48,7 @@ fw:
 	$(call app,a,0x08004000)
 	$(call app,b,0x08010000)
 	python3 tools/mkimage.py swd out/stage.bin out/irc-a.bin out/irc-swd.bin
+	python3 tools/mkimage.py check out/irc-swd.bin
 	arm-none-eabi-size out/stage.elf out/irc-a.elf out/irc-b.elf
 	$(CC_HOST) $(HOST_FLAGS) -o out/test_slots test/test_slots.c \
 		test/flashsim.c src/slots.c

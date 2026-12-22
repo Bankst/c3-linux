@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
  * The start stage at 0x08003800, where the stock loader starts the app:
- * it sets the stack from word 0 and jumps to word 1. The stage picks a
+ * it sets the stack from word 0 and jumps to word 1, with VTOR still on
+ * the loader and BASEPRI 0xF0. The stage picks a
  * slot (slots.h) and starts the app in it. With no bootable slot it
  * enters the stock loader, as IRPROG does, so the OUT can still upload
  * the stock image.
@@ -49,6 +50,8 @@ void stage_reset(void)
 	int slot;
 
 	irq_off();
+	basepri_clear();
+	SCB_VTOR = STAGE_BASE;
 	NVIC_ICER(0) = 0xFFFFFFFFu;
 	NVIC_ICER(1) = 0xFFFFFFFFu;
 	SYST_CSR = 0;
@@ -85,14 +88,16 @@ static void (*const vectors[59])(void) = {
 	[5] = stage_fault, [6] = stage_fault,
 };
 
-/* The app header of the stock image (36 bytes at 0x080038EC): the
- * version 1.2456.42 and the word 0x80C9 (0xC9 is the card ID in the
- * upload header of the OUT). It is not known what the loader reads from
- * it, so it stays as stock. */
+/* The app header at 0x080038EC, as in the stock image. Before the stock
+ * loader starts the app, it checks that the prefix starts with "IR" and
+ * that the CRC-16/XMODEM of crc_start..crc_end (inclusive) is the 16-bit
+ * word at crc_addr. Here the range is the stage, and mkimage.py swd
+ * writes the CRC into the last 2 bytes of the stage. The loader reads
+ * the card ID (0xC9, low byte of id) only in an upload. */
 struct app_header {
-	uint32_t code_end;
-	uint32_t code_start;
-	uint32_t word2;
+	uint32_t crc_addr;
+	uint32_t crc_start;
+	uint32_t crc_end;
 	char prefix[4];
 	uint8_t zero[8];
 	uint16_t major, minor, build;
@@ -102,6 +107,7 @@ struct app_header {
 
 __attribute__((section(".app_header"), used))
 static const struct app_header header = {
-	0x0800F3E8u, 0x08003910u, 0x0800D0FFu, "IRC", { 0 },
+	STAGE_BASE + STAGE_CRC_OFF, STAGE_BASE, STAGE_BASE + STAGE_CRC_OFF - 1,
+	"IRC", { 0 },
 	1, 2456, 42, 0x80C9u, 0,
 };

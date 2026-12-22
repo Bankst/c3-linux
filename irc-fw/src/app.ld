@@ -7,7 +7,8 @@
 MEMORY
 {
 	FLASH (rx) : ORIGIN = SLOT_BASE, LENGTH = 0xBC00
-	RAM (rwx)  : ORIGIN = 0x20000000, LENGTH = 20K
+	/* Not 0x20000000-0x2000000F: the mode word of the stock loader. */
+	RAM (rwx)  : ORIGIN = 0x20000010, LENGTH = 20K - 16
 }
 
 ENTRY(reset_handler)
