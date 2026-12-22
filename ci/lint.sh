@@ -21,7 +21,8 @@
 set -u
 cd "$(dirname "$0")/.."
 fail=0
-files() { git ls-files -c -o --exclude-standard 2>/dev/null || find . -type f -not -path './.git/*'; }
+# All files but the pictures.
+files() { { git ls-files -c -o --exclude-standard 2>/dev/null || find . -type f -not -path './.git/*'; } | grep -v '\.jpg$'; }
 
 n=0
 for f in $(files); do

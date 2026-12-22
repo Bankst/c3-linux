@@ -16,8 +16,9 @@ front IR window. This firmware keeps the stock interface and adds:
 
 **Status: runs on one DMPS3.** Tested there: the first load by SWD, all
 receive formats and the IR output (IR OUT in front of the IR window),
-update, rollback and a restart of the unit. Not tested: real remotes,
-1-way serial, and the way back with `IRPROG`.
+update, rollback, a restart of the unit, and the way back with `IRPROG`
+(the flash is then equal to the backup). Not tested: real remotes and
+1-way serial.
 Nothing in c3-linux installs it yet: the images are not in the root file
 system.
 
@@ -162,8 +163,9 @@ Linux cannot do the first load: the OUT uploads only its own embedded
 stock image (IRPROG, or at its start when the version reply is wrong).
 After the first load, updates come from Linux (see above). The first load
 needs an SWD probe (for example an ST-Link or a CMSIS-DAP probe) on the
-IRC (U13, STM32F103CB). The DMPS3 has a 2x5 JTAG header for it (odd pins
-in one row):
+IRC (U13, STM32F103CB). The DMPS3 has a 2x5 JTAG header for it, next to
+U13. The pitch is 1.27 mm, so jumper wires need a 2x5 1.27 mm breakout
+board. Odd pins are in one row:
 
 | Pin | Signal | Pin | Signal |
 |---|---|---|---|
@@ -172,6 +174,21 @@ in one row):
 | 5 | PB4 (NJTRST) | 6 | SWDIO (PA13) |
 | 7 | not known | 8 | NRST |
 | 9 | GND | 10 | PA15 (TDI) |
+
+![An Adafruit SWD breakout on the header next to U13](img/swd-connection.jpg)
+
+The photo shows an Adafruit SWD 1.27 mm breakout with four wires:
+
+| Wire | Signal | Header pin |
+|---|---|---|
+| green | GND | 1 or 9 |
+| orange | SWCLK | 2 |
+| yellow | SWDIO | 6 |
+| blue | NRST | 8 |
+
+**Do not follow the names on such a board.** They are for the standard
+ARM pinout, and this header is different. Go by the pin positions in the
+table, and check pins 1 and 9 for GND with a meter first.
 
 Do not connect the 3.3 V output of the probe. For a CMSIS-DAP probe, use
 `-f interface/cmsis-dap.cfg -c "transport select swd"` in place of
