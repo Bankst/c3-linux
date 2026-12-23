@@ -12,7 +12,7 @@
 //! Each file has its own header line.
 //!
 //! Columns (table v2): name mcu pipe id kind join_ctl join_fb ctl_mode
-//! type unit factor values min max idle confidence note alias.
+//! type unit factor values min max idle confidence note alias offset.
 //! alias: old names of the signal (comma-separated). get and set take
 //! them, so a flow with an old name still works after a rename. Events
 //! and names give the current name.
@@ -25,7 +25,8 @@
 //!   bool, bool_inv (wire 1 = false), uint, int (signed 16-bit), enum
 //!   (values "wire=name,..."), text, bytes (hex), clicks (the knob: the
 //!   steps times the factor, whole clicks only).
-//! The value is the wire value times the factor, in the unit. min, max and
+//! The value is the wire value less the offset, times the factor, in the
+//! unit (the offset is 0 when the column is empty). min, max and
 //! idle are wire values. A table with the column "scale" of table v1 and
 //! no "type" still loads: the type then comes from the kind and the scale.
 
@@ -124,6 +125,9 @@ pub struct Signal {
     pub unit: String,
     /// The value is the wire value times the factor (1 when empty).
     pub factor: f64,
+    /// The wire value of 0 in the unit (0 when empty): value =
+    /// (wire - offset) x factor. A DSP level of 0 dB is wire 100.
+    pub offset: i64,
     /// enum: (wire value, name)
     pub values: Vec<(i64, String)>,
     pub min: Option<i64>,
@@ -172,6 +176,7 @@ impl Signal {
 
     /// A wire value in the units of the signal (min and max for clients).
     pub fn scaled(&self, n: i64) -> Value {
+        let n = n - self.offset;
         if self.factor == 1.0 {
             json!(n)
         } else {
@@ -191,7 +196,7 @@ impl Signal {
                 .ok_or_else(|| format!("{}: {:?} is not one of {}", self.name, s, self.value_names().join(", ")))?,
             (_, v) => {
                 let f = v.as_f64().ok_or_else(|| format!("{}: value must be a number", self.name))?;
-                (f / self.factor).round() as i64
+                (f / self.factor).round() as i64 + self.offset
             }
         };
         if let (Some(lo), Some(hi)) = (self.min, self.max) {
@@ -383,6 +388,16 @@ impl JoinMap {
                     }
                 },
             };
+            let offset = match get(&f, col("offset")) {
+                t if t.is_empty() => 0,
+                t => match num(&t) {
+                    Some(v) => v,
+                    None => {
+                        errors.push(format!("{}: line {}: {}: offset {:?}", src, n + 2, name, t));
+                        continue;
+                    }
+                },
+            };
             let values = match parse_values(&get(&f, col("values"))) {
                 Ok(v) => v,
                 Err(e) => {
@@ -407,6 +422,7 @@ impl JoinMap {
                 typ,
                 unit: get(&f, col("unit")),
                 factor,
+                offset,
                 values,
                 min,
                 max: num(&get(&f, col("max"))),
@@ -572,6 +588,31 @@ mod tests {
         let k = m.knob(Role::Out, 2, 20).unwrap();
         assert_eq!(k.steps_per_click(), 4);
         assert_eq!(k.meta()["readable"], json!(true));
+    }
+
+    #[test]
+    fn offset() {
+        let m = v2_with("name\tmcu\tpipe\tid\tkind\tjoin_ctl\tjoin_fb\tctl_mode\ttype\tunit\tfactor\toffset\tmin\tmax\n",
+                        "lvl\tin\t1\t13\tanalog\t320\t320\tvalue\tint\tdB\t0.1\t100\t-800\t100\n");
+        let lvl = m.get("lvl").unwrap();
+        assert_eq!(lvl.natural(&json!(100)), json!(0.0));
+        assert_eq!(lvl.natural(&json!(0)), json!(-10.0));
+        assert_eq!(lvl.wire_analog(&json!(0.0)).unwrap(), 100);
+        assert_eq!(lvl.wire_analog(&json!(-6.5)).unwrap(), 35);
+        assert!(lvl.wire_analog(&json!(1.0)).is_err());
+        assert_eq!(lvl.meta()["min"], json!(-90.0));
+        assert_eq!(lvl.meta()["max"], json!(0.0));
+        let mut e = Vec::new();
+        JoinMap::default().add("name\tmcu\tpipe\tid\tkind\toffset\nx\tin\t1\t1\tanalog\tten\n", "t", &mut e);
+        assert_eq!(e.len(), 1, "{:?}", e);
+    }
+
+    fn v2_with(head: &str, rows: &str) -> JoinMap {
+        let mut m = JoinMap::default();
+        let mut e = Vec::new();
+        m.add(&format!("{}{}", head, rows), "t", &mut e);
+        assert!(e.is_empty(), "{:?}", e);
+        m
     }
 
     #[test]

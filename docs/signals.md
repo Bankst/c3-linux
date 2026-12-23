@@ -171,8 +171,8 @@ section "Add signals".
 | `out.analog.master_volume` |  | int | -80 to 10 dB | read, set | live |  |
 | `out.analog.min_volume` |  | int | -80 to -40 dB | read, set | live |  |
 | `out.analog.max_volume` |  | int | -30 to 10 dB | read, set | code |  |
-| `out.analog.source_level` |  | int | -80 to 10 dB | read, set | code |  |
-| `out.analog.mic_level` |  | int | -80 to 10 dB | read, set | code |  |
+| `out.analog.source_level` |  | int | -90 to 0 dB | read, set | code | the level of the program in the output mix. 0 dB = wire 100 (firmware: gain dB = (wire - 100) / 10). The DSP starts at -80 dB: c3hwd writes the last level |
+| `out.analog.mic_level` |  | int | -90 to 0 dB | read, set | code | the level of the microphone in the output mix. 0 dB = wire 100 (firmware: gain dB = (wire - 100) / 10). The DSP starts at -80 dB, but the MCU reports wire 0 |
 | `out.analog.mic_pan` |  | int | -32768 to 32767 | read, set | code |  |
 | `out.analog.source_balance` |  | int | -32768 to 32767 | read, set | code |  |
 | `out.analog.vu` |  | uint | 0 to 8 | read | code | 0-8 (assumed) |
@@ -182,8 +182,8 @@ section "Add signals".
 | `out.digital.master_volume` |  | int | -80 to 10 dB | read, set | live |  |
 | `out.digital.min_volume` |  | int | -80 to -40 dB | read, set | code |  |
 | `out.digital.max_volume` |  | int | -30 to 10 dB | read, set | code |  |
-| `out.digital.source_level` |  | int | -80 to 10 dB | read, set | code |  |
-| `out.digital.mic_level` |  | int | -80 to 10 dB | read, set | code |  |
+| `out.digital.source_level` |  | int | -90 to 0 dB | read, set | code | the level of the program in the output mix. 0 dB = wire 100 (firmware: gain dB = (wire - 100) / 10). The DSP starts at -80 dB: c3hwd writes the last level |
+| `out.digital.mic_level` |  | int | -90 to 0 dB | read, set | code | the level of the microphone in the output mix. 0 dB = wire 100 (firmware: gain dB = (wire - 100) / 10). The DSP starts at -80 dB, but the MCU reports wire 0 |
 | `out.digital.mic_pan` |  | int | -32768 to 32767 | read, set | code |  |
 | `out.digital.source_balance` |  | int | -32768 to 32767 | read, set | code |  |
 | `out.digital.vu` |  | uint | 0 to 8 | read | code | 0-8 (assumed) |

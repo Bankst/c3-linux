@@ -1,5 +1,5 @@
-name	mcu	pipe	id	kind	join_ctl	join_fb	ctl_mode	type	unit	factor	values	min	max	idle	confidence	note	alias
-# DMPS3-4K-100-C named signals for c3hwd (signal table v2). alias: old names of the signal, comma-separated (c3hwd takes them in get and set). join_ctl and join_fb are wire join numbers. mcu "host": a flow does the logic, no MCU join. type: bool, bool_inv (wire 1 = false), uint, int (signed 16-bit), enum (values: wire=name,...), text, bytes (hex), clicks (the knob: steps x factor, whole clicks only). The value of a signal is wire x factor in unit. min, max and idle are wire values. confidence: live (tested on the unit), inferred, guess, or code (host logic).
+name	mcu	pipe	id	kind	join_ctl	join_fb	ctl_mode	type	unit	factor	values	min	max	idle	confidence	note	alias	offset
+# DMPS3-4K-100-C named signals for c3hwd (signal table v2). alias: old names of the signal, comma-separated (c3hwd takes them in get and set). join_ctl and join_fb are wire join numbers. mcu "host": a flow does the logic, no MCU join. type: bool, bool_inv (wire 1 = false), uint, int (signed 16-bit), enum (values: wire=name,...), text, bytes (hex), clicks (the knob: steps x factor, whole clicks only). The value of a signal is (wire - offset) x factor in unit. offset is the last column, and a row with no offset can leave it out. min, max and idle are wire values. confidence: live (tested on the unit), inferred, guess, or code (host logic).
 device.front_panel_lock	host			digital				bool							code		
 input.1.name	host			serial				text							code		
 input.2.name	host			serial				text							code		
@@ -234,8 +234,8 @@ mic.compressing	in	1	0x0d	digital		315		bool						0	inferred
 out.analog.master_volume	in	1	0x0d	analog	319	319	value	int	dB	0.1		-800	100	0	live		
 out.analog.min_volume	in	1	0x0d	analog	335	335	value	int	dB	0.1		-800	-400	-800	live		
 out.analog.max_volume	in	1	0x0d	analog	336	336	value	int	dB	0.1		-300	100	100	code		
-out.analog.source_level	in	1	0x0d	analog	320	320	value	int	dB	0.1		-800	100	0	code		
-out.analog.mic_level	in	1	0x0d	analog	321	321	value	int	dB	0.1		-800	100	0	code		
+out.analog.source_level	in	1	0x0d	analog	320	320	value	int	dB	0.1		-800	100	100	code	the level of the program in the output mix. 0 dB = wire 100 (firmware: gain dB = (wire - 100) / 10). The DSP starts at -80 dB: c3hwd writes the last level		100
+out.analog.mic_level	in	1	0x0d	analog	321	321	value	int	dB	0.1		-800	100	0	code	the level of the microphone in the output mix. 0 dB = wire 100 (firmware: gain dB = (wire - 100) / 10). The DSP starts at -80 dB, but the MCU reports wire 0		100
 out.analog.mic_pan	in	1	0x0d	analog	342	342	value	int				-32768	32767	0	code		
 out.analog.source_balance	in	1	0x0d	analog	343	343	value	int				-32768	32767	0	code		
 out.analog.vu	in	1	0x0d	analog		349		uint				0	8	0	code	0-8 (assumed)	
@@ -261,8 +261,8 @@ out.analog.mixer_bypassed	unplaced			digital				bool							guess
 out.digital.master_volume	in	1	0x0d	analog	337	337	value	int	dB	0.1		-800	100	0	live		
 out.digital.min_volume	in	1	0x0d	analog	338	338	value	int	dB	0.1		-800	-400	-800	code		
 out.digital.max_volume	in	1	0x0d	analog	339	339	value	int	dB	0.1		-300	100	100	code		
-out.digital.source_level	in	1	0x0d	analog	340	340	value	int	dB	0.1		-800	100	0	code		
-out.digital.mic_level	in	1	0x0d	analog	341	341	value	int	dB	0.1		-800	100	0	code		
+out.digital.source_level	in	1	0x0d	analog	340	340	value	int	dB	0.1		-800	100	100	code	the level of the program in the output mix. 0 dB = wire 100 (firmware: gain dB = (wire - 100) / 10). The DSP starts at -80 dB: c3hwd writes the last level		100
+out.digital.mic_level	in	1	0x0d	analog	341	341	value	int	dB	0.1		-800	100	0	code	the level of the microphone in the output mix. 0 dB = wire 100 (firmware: gain dB = (wire - 100) / 10). The DSP starts at -80 dB, but the MCU reports wire 0		100
 out.digital.mic_pan	in	1	0x0d	analog	344	344	value	int				-32768	32767	0	code		
 out.digital.source_balance	in	1	0x0d	analog	345	345	value	int				-32768	32767	0	code		
 out.digital.vu	in	1	0x0d	analog		351		uint				0	8	0	code	0-8 (assumed)	

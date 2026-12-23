@@ -80,13 +80,14 @@ def values_text(r):
         return "whole clicks, + or -"
     parts = []
     f = float(r.get("factor") or 1)
+    o = num(r.get("offset")) or 0
     lo, hi = num(r.get("min")), num(r.get("max"))
     if lo is not None and hi is not None:
-        parts.append(f"{fmt(lo * f)} to {fmt(hi * f)}")
+        parts.append(f"{fmt((lo - o) * f)} to {fmt((hi - o) * f)}")
     elif lo is not None:
-        parts.append(f"from {fmt(lo * f)}")
+        parts.append(f"from {fmt((lo - o) * f)}")
     elif hi is not None:
-        parts.append(f"to {fmt(hi * f)}")
+        parts.append(f"to {fmt((hi - o) * f)}")
     if r.get("unit"):
         parts.append(r["unit"])
     if t == "bool_inv":

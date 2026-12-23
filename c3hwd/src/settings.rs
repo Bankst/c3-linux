@@ -23,6 +23,34 @@ pub struct Settings {
     pub audio: BTreeMap<String, i32>,
 }
 
+/// An entry of a preset that is not a signal: the mix levels
+/// (out.*.source_level and out.*.mic_level) have 0 dB at wire 100. A
+/// preset without it is from an older c3hwd that had them 10 dB higher.
+/// It is in the preset and not in the settings, because an older c3hwd in
+/// the other system slot keeps it, and ignores it as an unknown signal.
+const PRESET_MARK: &str = "mix_levels_0db_at_100";
+
+/// Marks the values of a new preset.
+pub fn mark_preset(mut vals: BTreeMap<String, Value>) -> BTreeMap<String, Value> {
+    vals.insert(PRESET_MARK.into(), Value::Bool(true));
+    vals
+}
+
+/// The signals of a preset, with the mix levels of an old preset converted.
+pub fn preset_values(mut vals: BTreeMap<String, Value>) -> BTreeMap<String, Value> {
+    if vals.remove(PRESET_MARK).is_some() {
+        return vals;
+    }
+    for (name, v) in vals.iter_mut() {
+        if name.ends_with(".source_level") || name.ends_with(".mic_level") {
+            if let Some(db) = v.as_f64() {
+                *v = Value::from((db * 10.0 - 100.0).round() / 10.0);
+            }
+        }
+    }
+    vals
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
@@ -53,5 +81,25 @@ impl Settings {
                 let _ = std::fs::rename(&tmp, PATH);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn old_presets_get_the_new_scale() {
+        let old: BTreeMap<String, Value> = [("out.analog.source_level", json!(10.0)), ("out.analog.mic_level", json!(-6.5)), ("out.analog.master_volume", json!(-20.0)), ("out.analog.mute", json!(false))]
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect();
+        let new = preset_values(old.clone());
+        assert_eq!(new["out.analog.source_level"], json!(0.0));
+        assert_eq!(new["out.analog.mic_level"], json!(-16.5));
+        assert_eq!(new["out.analog.master_volume"], json!(-20.0));
+        assert_eq!(new["out.analog.mute"], json!(false));
+        assert_eq!(preset_values(mark_preset(old.clone())), old);
     }
 }

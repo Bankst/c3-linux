@@ -10,7 +10,8 @@
 #   - every Python file compiles
 #   - every JSON file parses, and rootfs/mkflows.py writes valid flows
 #   - every row of the signal tables (rootfs/joinmap*.tsv) has the
-#     columns of the header of its file, and docs/signals.md is current
+#     columns of the header of its file (only the last column, offset,
+#     can be left out), and docs/signals.md is current
 #   - every script with a "#!" first line is executable
 #   - the files name no home folder and no address of a 10.x.x.x network
 #   - the JavaScript of the function nodes of the flow templates
@@ -77,7 +78,7 @@ rm -rf "$T"
 echo "== flows"
 
 for f in rootfs/joinmap*.tsv; do
-	awk -F '\t' '/^#/ {next} !n {n = NF; next} NF != n {print "FAIL: " FILENAME " line " FNR ": " NF " columns, not " n; bad = 1} END {exit bad}' "$f" || fail=1
+	awk -F '\t' '/^#/ {next} !n {n = NF; opt = ($NF == "offset"); next} NF != n && !(opt && NF == n - 1) {print "FAIL: " FILENAME " line " FNR ": " NF " columns, not " n; bad = 1} END {exit bad}' "$f" || fail=1
 done
 python3 -I - rootfs/joinmap*.tsv <<'EOF' || fail=1
 # The content of the signal tables (v2): unique names, known kinds and
@@ -86,6 +87,7 @@ python3 -I - rootfs/joinmap*.tsv <<'EOF' || fail=1
 import sys
 TYPES = {"bool", "bool_inv", "uint", "int", "enum", "text", "bytes", "clicks"}
 KINDS = {"digital", "analog", "serial", "knob"}
+CONFIDENCE = {"live", "inferred", "guess", "code"}
 bad = 0
 names, aliases = {}, {}
 for path in sys.argv[1:]:
@@ -115,8 +117,22 @@ for path in sys.argv[1:]:
                     assert float(r["factor"]) > 0
                 except Exception:
                     err.append(f"factor {r['factor']!r}")
+            nums = {}
+            for c in ("min", "max", "idle", "offset"):
+                if r.get(c) and r.get("kind") != "serial":
+                    try:
+                        nums[c] = int(r[c], 0)
+                    except ValueError:
+                        err.append(f"{c} {r[c]!r}")
+            if nums.get("min", 0) > nums.get("max", nums.get("min", 0)):
+                err.append("min is more than max")
+        # A row that lost a tab has its texts in the wrong columns.
+        if r.get("confidence") not in CONFIDENCE:
+            err.append(f"confidence {r.get('confidence')!r}")
         names.setdefault(r["name"], f"{path} line {n}")
         for a in (x.strip() for x in r.get("alias", "").split(",")):
+            if a and "." not in a:
+                err.append(f"alias {a!r} is not a signal name")
             if a and aliases.setdefault(a, r["name"]) != r["name"]:
                 err.append(f"alias {a!r} is also an alias of {aliases[a]}")
         for e in err:

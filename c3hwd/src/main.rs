@@ -1362,13 +1362,14 @@ impl Daemon {
                     .collect();
                 let n = vals.len();
                 let mut set = self.settings.lock().unwrap();
-                set.presets.insert(key.clone(), vals);
+                set.presets.insert(key.clone(), settings::mark_preset(vals));
                 set.save();
                 Ok(json!({"preset": key, "signals": n}))
             }
             "preset_recall" => {
                 let key = preset_key(req)?;
                 let vals = self.settings.lock().unwrap().presets.get(&key).cloned().ok_or_else(|| format!("preset {} is empty", key))?;
+                let vals = settings::preset_values(vals);
                 // Write only what differs, the master volume last.
                 let mut changed = 0;
                 let mut errors = Vec::new();
@@ -1394,7 +1395,7 @@ impl Daemon {
             }
             "presets" => {
                 let set = self.settings.lock().unwrap();
-                let list: BTreeMap<&String, usize> = set.presets.iter().map(|(k, v)| (k, v.len())).collect();
+                let list: BTreeMap<&String, usize> = set.presets.iter().map(|(k, v)| (k, settings::preset_values(v.clone()).len())).collect();
                 Ok(json!({"presets": list, "startup_volume": startup_db(&set.startup_volume)}))
             }
             "edid_get" => {

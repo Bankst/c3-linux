@@ -167,12 +167,13 @@ The columns (tab-separated):
 | `join_ctl`, `join_fb` | The join that c3hwd writes and the join that the MCU reports. One of them can be empty. |
 | `ctl_mode` | `value`, `level`, `pulse` (on, then off), or `pair:<on>/<off>` (true pulses one join, false the other). |
 | `type` | `bool`, `bool_inv` (the wire is inverted), `uint`, `int` (signed 16-bit), `enum`, `text`, `bytes` (hex), `clicks`. |
-| `unit`, `factor` | The value is the wire value times the factor, in the unit. A volume in 0.1 dB: unit `dB`, factor `0.1`. |
+| `unit`, `factor` | The value is (wire - `offset`) x factor, in the unit. A volume in 0.1 dB: unit `dB`, factor `0.1`. |
 | `values` | For an enum: `wire=name,...`, for example `0=off,1=amber,2=green_blink,3=green`. |
 | `min`, `max`, `idle` | The range and the value at rest, as wire values. c3hwd refuses a value out of range. |
 | `confidence` | `live` (tested on a unit), `inferred`, `guess` or `code`. `{"cmd":"names"}` and the picker of `c3-signal` hide `guess` signals unless asked. |
 | `note` | Free text. |
 | `alias` | Old names of the signal, comma-separated. `get` and `set` take them, so a flow with an old name still works after a rename. `c3-signal` warns and uses the current name. |
+| `offset` | The wire value of 0 in the unit. A level with 0 dB at wire 100: factor `0.1`, offset `100`. Only this column can be left out of a row: then the offset is 0. |
 
 `c3hwd joins --unnamed --tsv` writes rows in this form, with a name to
 replace, the type from the kind and the confidence `guess`.
