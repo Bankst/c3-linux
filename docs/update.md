@@ -104,6 +104,11 @@ To keep a slot on try without the health check, run
 `c3_boot_slot=a` (or `b`) in `c3.txt` (see [install.md](install.md),
 "Boot settings": `/boot` is read-only on a running unit).
 
+On a DMPS3, c3hwd saves the last output volumes, program levels and mutes.
+A c3hwd from before this function does not update them, and removes them
+when it saves a setting. After a return from such a slot, check the output
+volumes and mutes: they can be old, or have the start values.
+
 ## Keys
 
 A unit accepts only bundles with a signature of a key in

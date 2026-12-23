@@ -413,7 +413,7 @@
     <h3>Inputs</h3>
     <dl class="message-properties">
         <dt>payload <span class="property-type">number</span></dt><dd>1-5 with <code>topic</code> "recall" (default), "save" or "clear".</dd>
-        <dt>topic "startup" <span class="property-type">number | null</span></dt><dd>The master volume in dB (-80.0..+10.0) that c3hwd sets when the MCU starts. null = keep the MCU value.</dd>
+        <dt>topic "startup" <span class="property-type">number | null</span></dt><dd>The master volume in dB (-80.0..+10.0) that c3hwd sets when the MCU starts. null = the last volume.</dd>
     </dl>
     <h3>Outputs</h3>
     <dl class="message-properties"><dt>payload <span class="property-type">object</span></dt><dd>The reply: <code>{preset, signals}</code> after save, <code>{preset, changed, errors}</code> after recall, <code>{startup_volume}</code>.</dd></dl>

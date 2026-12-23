@@ -99,6 +99,8 @@
 //! repeat), {"ev":"hid","device","port","line"} (keyboard text up to Enter, US layout).
 //! Serial signals: {"cmd":"set","name":"out.hdmi.cec_tx","value":"4004"} (binary
 //! signals take hex, text signals take a string, or {"hex"} / {"text"}).
+//! The IN MCU starts with silent outputs. c3hwd then writes their volumes,
+//! program levels and mutes: the last values, or the start-up volume (audio.rs).
 //! Audio presets and start-up volume (output "analog" = AUDIO OUT, "digital" = HDMI/DM):
 //!   {"cmd":"preset_save"|"preset_recall"|"preset_clear","output":"analog","preset":1..5}
 //!   {"cmd":"presets"}   {"cmd":"startup_volume","output":"analog","value":-20.0|null} (dB)
@@ -107,6 +109,7 @@
 //!   {"cmd":"edid_set","input":5,"from":"hdmi-out"|"dm-out"} or {...,"hex":"00ff..."}
 //!     [,"edid_name":"LG"][,"mismatch":0|1|2]; the MCU answers with the block on join 206.
 
+mod audio;
 mod board;
 mod buttons;
 mod cresnet;
@@ -148,9 +151,11 @@ struct Daemon {
     subscribers: Mutex<Vec<Sender<String>>>,
     rcon: Mutex<Vec<(Role, Sender<String>)>>,
     settings: Mutex<Settings>,
-    /// The saved auto mode was restored after the IN MCU came up. From then
-    /// on auto mode changes are saved.
-    auto_restored: std::sync::atomic::AtomicBool,
+    /// The restore of the saved auto mode and audio state after the IN MCU
+    /// came up. From then on their changes are saved.
+    in_restore: Mutex<audio::Restore>,
+    /// A save of the audio state waits (save_soon).
+    save_waits: std::sync::atomic::AtomicBool,
     /// The knob steps that are not a whole click yet, and the time of the
     /// last step.
     knob_acc: Mutex<(i32, Instant)>,
@@ -323,8 +328,15 @@ impl Daemon {
     /// joins) and send one "sent" event per join. The signal name is in
     /// "signal", not in "name": a client that follows a named signal must
     /// not take a send for its feedback.
-    fn on_sent(&self, r: Role, pipe: u8, p: &Packet) {
+    fn on_sent(self: &Arc<Self>, r: Role, pipe: u8, p: &Packet) {
         let _ = self.sent.lock().unwrap().apply(r, pipe, p);
+        if r == Role::In && pipe == 1 && p.id == cresnet::ID_AUDIO {
+            let again = self.in_restore.lock().unwrap().sent(p);
+            if !again.is_empty() {
+                let d = Arc::clone(self);
+                thread::spawn(move || d.write_audio(&again));
+            }
+        }
         let mut evs = Vec::new();
         for (j, on) in p.digital_joins() {
             evs.push(self.sent_event(r, pipe, p.id, joinmap::Kind::Digital, j, json!(on)));
@@ -828,35 +840,13 @@ impl Daemon {
                     self.iop_start();
                 }
                 if r == Role::In {
-                    self.auto_restored.store(false, std::sync::atomic::Ordering::SeqCst);
+                    let link = self.in_restore.lock().unwrap().next_link();
                     // The state dump arrives within a second of the update
-                    // request. Then restore the saved auto mode.
+                    // request. Then restore the saved state.
                     let d = Arc::clone(self);
                     thread::spawn(move || {
                         thread::sleep(Duration::from_secs(3));
-                        let mut out = Vec::new();
-                        {
-                            let st = d.state.lock().unwrap();
-                            let set = d.settings.lock().unwrap();
-                            let auto = st.ids.get("in/1/00").and_then(|x| x.digital.get(&cresnet::J_AUTO)).copied().unwrap_or(false);
-                            if auto != set.auto_mode {
-                                out.push((Role::In, 1, cresnet::digital(cresnet::ID_SWITCH, cresnet::J_AUTO, set.auto_mode)));
-                            }
-                            d.auto_restored.store(true, std::sync::atomic::Ordering::SeqCst);
-                            // The MCU starts with the analog AUDIO OUT muted (d318 on).
-                            // The stock program unmutes it: pulse the "mute off" join 319.
-                            let muted = st.ids.get("in/1/0d").and_then(|x| x.digital.get(&318)).copied().unwrap_or(false);
-                            if muted {
-                                out.push((Role::In, 1, cresnet::digital(cresnet::ID_AUDIO, 319, true)));
-                                out.push((Role::In, 1, cresnet::digital(cresnet::ID_AUDIO, 319, false)));
-                            }
-                            for (o, v) in &set.startup_volume {
-                                if let Some(j) = match o.as_str() { "analog" => Some(319), "digital" => Some(337), _ => None } {
-                                    out.push((Role::In, 1, cresnet::analog(cresnet::ID_AUDIO, &[(j, *v)])));
-                                }
-                            }
-                        }
-                        d.send_all(out);
+                        d.restore_in(link);
                     });
                 }
             }
@@ -866,6 +856,9 @@ impl Daemon {
                 self.publish(json!({"ev": "link", "mcu": r.name(), "state": "down"}));
                 if r == Role::Iop {
                     self.iop_ready.store(false, std::sync::atomic::Ordering::SeqCst);
+                }
+                if r == Role::In {
+                    self.in_restore.lock().unwrap().next_link();
                 }
                 if self.link_expected(r) {
                     self.fault(&format!("{} MCU link down", r.name()), true);
@@ -965,23 +958,92 @@ impl Daemon {
                     }
                 }
                 let mut save_auto = None;
+                let mut audio = Vec::new();
                 for ev in &evs {
                     if ev["mcu"] == "in" && ev["pipe"] == 1 && ev["id"] == 0 && ev["ev"] == "digital" && ev["join"] == cresnet::J_AUTO {
                         save_auto = ev["value"].as_bool();
                     }
+                    audio.extend(audio::reported_event(ev));
                 }
                 for ev in evs {
                     self.publish(ev);
                 }
-                if let Some(a) = save_auto {
-                    let mut set = self.settings.lock().unwrap();
-                    if self.auto_restored.load(std::sync::atomic::Ordering::SeqCst) && set.auto_mode != a {
-                        set.auto_mode = a;
-                        set.save();
-                    }
+                // Before the restore, the MCU reports its start values.
+                if (save_auto.is_none() && audio.is_empty()) || !self.in_restore.lock().unwrap().done {
+                    return;
+                }
+                let mut set = self.settings.lock().unwrap();
+                if let Some(a) = save_auto.filter(|a| *a != set.auto_mode) {
+                    set.auto_mode = a;
+                    set.save();
+                }
+                let mut changed = false;
+                for (name, v) in audio {
+                    changed |= set.audio.insert(name.to_string(), v) != Some(v);
+                }
+                drop(set);
+                if changed {
+                    self.save_soon();
                 }
             }
         }
+    }
+
+    /// Writes the saved auto mode and audio state to the IN MCU, for the
+    /// link with this number (audio::Restore).
+    fn restore_in(self: &Arc<Self>, link: u32) {
+        let mut auto_mode = Vec::new();
+        let packets;
+        {
+            let mut restore = self.in_restore.lock().unwrap();
+            if restore.link != link {
+                return; // the link went down: the next link-up has its own restore
+            }
+            let st = self.state.lock().unwrap();
+            let mut set = self.settings.lock().unwrap();
+            let auto = st.ids.get("in/1/00").and_then(|x| x.digital.get(&cresnet::J_AUTO)).copied().unwrap_or(false);
+            if auto != set.auto_mode {
+                auto_mode.push((Role::In, 1, cresnet::digital(cresnet::ID_SWITCH, cresnet::J_AUTO, set.auto_mode)));
+            }
+            // With no report from the MCU, the saved values and the defaults.
+            let none = state::IdState::default();
+            let reported = st.ids.get("in/1/0d").unwrap_or(&none);
+            let values = audio::plan(reported, &set.audio, &set.startup_volume, &restore.written);
+            packets = audio::packets(&values);
+            if set.audio != values {
+                set.audio = values;
+                self.save_soon();
+            }
+            restore.start(&packets);
+        }
+        self.send_all(auto_mode);
+        self.write_audio(&packets);
+        eprintln!("c3hwd: IN MCU: auto mode and audio state written");
+    }
+
+    /// Sends packets of the restore (audio::Restore) to the IN MCU.
+    fn write_audio(&self, packets: &[Packet]) {
+        for p in packets {
+            if let Err(e) = self.link(Role::In.name()).and_then(|l| l.send(1, p)) {
+                eprintln!("c3hwd: start state send: {}", e);
+                self.in_restore.lock().unwrap().not_sent(p);
+            }
+        }
+    }
+
+    /// Saves the settings after 1 s. Changes in that time are in the same
+    /// save, so a volume ramp does not write the card for each step.
+    fn save_soon(self: &Arc<Self>) {
+        use std::sync::atomic::Ordering;
+        if self.save_waits.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let d = Arc::clone(self);
+        thread::spawn(move || {
+            thread::sleep(Duration::from_secs(1));
+            d.save_waits.store(false, Ordering::SeqCst);
+            d.settings.lock().unwrap().save();
+        });
     }
 
     fn request(&self, req: &Value) -> Result<Value, String> {
@@ -1472,7 +1534,8 @@ fn serve(path: &str, group: Option<&str>) -> i32 {
         subscribers: Mutex::new(Vec::new()),
         rcon: Mutex::new(Vec::new()),
         settings: Mutex::new(Settings::load()),
-        auto_restored: std::sync::atomic::AtomicBool::new(false),
+        in_restore: Mutex::new(audio::Restore::default()),
+        save_waits: std::sync::atomic::AtomicBool::new(false),
         knob_acc: Mutex::new((0, Instant::now())),
         commanded: Mutex::new(HashMap::new()),
         sent: Mutex::new(State::default()),

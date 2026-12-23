@@ -213,7 +213,9 @@ impl Link {
     /// Sends one packet on OUT pipe 1..3 (DMPS3: bulk, with a zero-length
     /// packet when the length is a multiple of 64. IOP: interrupt pipes 1-2).
     pub fn send(&self, pipe: u8, p: &Packet) -> Result<(), String> {
-        self.send_raw(pipe, p.encode())?;
+        // The daemon gets the join packets in the order that they went out.
+        let _o = self.order.lock().unwrap();
+        self.send_ordered(pipe, p.encode())?;
         if is_join_packet(p) {
             self.sent(pipe, p.clone());
         }
@@ -231,6 +233,11 @@ impl Link {
     /// The waiting analog values go first.
     pub fn send_raw(&self, pipe: u8, data: Vec<u8>) -> Result<(), String> {
         let _o = self.order.lock().unwrap();
+        self.send_ordered(pipe, data)
+    }
+
+    /// The caller holds `order`.
+    fn send_ordered(&self, pipe: u8, data: Vec<u8>) -> Result<(), String> {
         if let Err(e) = self.drain() {
             eprintln!("c3hwd: {} MCU: analog send: {}", self.role.name(), e);
         }
